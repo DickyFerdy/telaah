@@ -40,6 +40,8 @@ Benchmark dievaluasi terhadap **5 paper ilmiah representatif** (tersimpan dalam 
 
 ## 3. Hasil Eksperimen Komparatif
 
+> **Catatan Validitas (2026-12-07):** Hasil E-01 s.d. E-04 pada tabel di bawah ini dihasilkan saat sistem berada pada mode *offline/fallback* (embedding sintetis berbasis hash SHA-256 dan fallback reranker leksikal — terlihat dari F1 konstan `88.98%` dan latensi `< 1 ms`) sebelum integrasi live Vertex AI aktif. Lihat **Bagian 8** untuk rencana evaluasi ulang menggunakan API live.
+
 Pengujian dijalankan menggunakan skrip mandiri `eval/run_comparison.py` terhadap ke-30 pertanyaan acuan pada seluruh strategi retrieval:
 
 | ID | Konfigurasi | Akurasi (F1) | ROUGE-L | Sitasi (Recall) | Penolakan Benar | p50 Latency | Mean Latency | Biaya / Query |
@@ -100,3 +102,14 @@ python eval/run_comparison.py
 # Menjalankan evaluasi cepat pada 5 pertanyaan pertama
 python eval/run_eval.py --mode hybrid_rerank --limit 5
 ```
+
+---
+
+## 8. Rencana Evaluasi Ulang Live API (Fase 7)
+
+Setelah perbaikan Fase 7 di `TASKS.md` selesai diimplementasikan, jalankan ulang benchmark evaluasi secara *end-to-end* menggunakan Vertex AI live API (bukan mode fallback offline):
+
+- [ ] **Re-benchmark 4 mode retrieval (`eval/run_comparison.py`)**: Jalankan ulang perbandingan *Vektor Saja*, *BM25 Saja*, *Hybrid RRF*, dan *Hybrid + Reranking* memakai `gemini-embedding-001` (dimensi 768) dan model Gemini Flash aktif di Vertex AI.
+- [ ] **Uji ablasi dampak revisi retrieval & chunking**: Bandingkan metrik sebelum dan sesudah penerapan *cross-lingual query rewriting*, perluasan snippet reranker (`300 → ~1200` karakter), kenaikan `top_k` (`5 → 7/8`), *sliding sentence overlap*, dan penalti section `references`.
+- [ ] **Lengkapi metrik live yang belum terukur**: Catat **TTFT (*Time to First Token*)**, total latency *end-to-end* (target `< 3 detik` sesuai `SPEC.md`), pemakaian token nyata (`input_tokens`, `output_tokens`), dan akurasi khusus pertanyaan berbahasa Indonesia terhadap paper berbahasa Inggris.
+- [ ] **Perbarui tabel laporan**: Ganti angka sementara pada Bagian 3 & 4 `EVAL.md` serta tabel bukti `D-004`, `D-005`, `D-006`, `D-007`, dan `D-008` di `DECISIONS.md` dengan hasil pengukuran live yang sebenarnya.

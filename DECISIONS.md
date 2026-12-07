@@ -54,18 +54,25 @@ Catatan keputusan desain. Tambahkan entri baru di bawah setiap kali memilih anta
 - Konsekuensi: Rumus matematika kompleks diekstrak sebagai teks simbol biasa (bukan format LaTeX murni), dan parsing tabel multi-kolom yang rumit memerlukan heuristik berbasis posisi layout blok. Jika di masa depan akurasi formula ilmiah menjadi prioritas utama, GROBID/Marker dapat diadopsi sebagai *microservice parser* terpisah.
 
 ## D-004: Strategi chunking
-- Status: diusulkan
-- Opsi: ukuran tetap, per paragraf, per bagian + ukuran target
-- Bukti: _isi hasil retrieval tiap strategi_
+- Tanggal: 2026-12-07
+- Status: diusulkan (revisi Fase 7)
+- Konteks: Implementasi awal `chunker.py` memakai *section-aware chunking* tanpa overlap antar chunk, `clean_text()` di `parser.py` belum dipanggil sehingga tidak melakukan dehyphenation maupun penanganan urutan baca PDF 2 kolom, teks chunk belum menyertakan prefix konteks dokumen saat di-embed, dan section `references` ikut bersaing dengan bobot setara di retrieval.
+- Opsi:
+  - A: Section-aware tanpa overlap (implementasi awal).
+  - B: Section-aware + sliding sentence overlap (1–2 kalimat) + contextual embedding prefix `[Title | Section]` + dehyphenation & urutan baca 2 kolom + penalti skor section `references`.
+- Keputusan (diusulkan): Opsi B untuk menjaga keutuhan konteks di batas potongan chunk dan mencegah noise daftar pustaka mencuri slot `top_k`.
+- Bukti: _diisi dari hasil re-benchmark Fase 7 di `EVAL.md`_
+- Konsekuensi: sedikit menambah jumlah token per chunk akibat overlap 1–2 kalimat serta memerlukan proses ulang ingest/re-embed untuk paper lama.
 
 ## D-005: Model embedding
-- Status: diusulkan (kandidat utama: Gemini Embedding)
-- Konteks: pertanyaan berbahasa Indonesia terhadap paper berbahasa Inggris (retrieval lintas bahasa), tanpa GPU di deployment, biaya harus rendah.
-- Opsi: Gemini Embedding (cek nama model terbaru di `ai.google.dev`, mis. `gemini-embedding-001` atau `gemini-embedding-2`), BGE-M3 (self-host), OpenAI text-embedding-3-large (dipotong ke dimensi kecil), Voyage.
-- Keputusan sementara: Gemini Embedding, dimensi 768 (Google merekomendasikan 768, 1536, atau 3072). Satu penyedia untuk embedding dan generasi, ada tier gratis, mendukung banyak bahasa.
-- Cara memutuskan final: jalankan 30 pertanyaan di `EVAL.md` (termasuk pertanyaan berbahasa Indonesia) pada Gemini vs BGE-M3 vs satu pembanding lain; ukur Recall@k, latency, dan biaya.
-- Bukti: _isi hasil perbandingan_
-- Konsekuensi: terikat rate limit tier gratis (perlu batching dan backoff); ganti model berarti re-embed semua chunk.
+- Tanggal: 2026-12-07
+- Status: diusulkan (revisi Fase 7)
+- Konteks: pertanyaan berbahasa Indonesia terhadap paper berbahasa Inggris (retrieval lintas bahasa), tanpa GPU di deployment, biaya harus rendah. Selain itu, model awal `text-embedding-004` sudah *deprecated/shut down*, dan fallback sintetis sebelumnya menghasilkan vektor sinus berbasis hash SHA-256 tanpa makna semantik.
+- Opsi: **`gemini-embedding-001`** (dimensi 768 via `outputDimensionality`, mendukung lintas bahasa Indonesia–Inggris), **`gemini-embedding-2`** (kandidat multimodal di masa depan), BGE-M3 (self-host), OpenAI `text-embedding-3-large`.
+- Keputusan (diusulkan): Migrasi ke **`gemini-embedding-001`** (dimensi 768) melalui **Vertex AI Express Mode (`aiplatform.googleapis.com`)** menggunakan Google Cloud API key (`AQ...`), dengan nama model dikonfigurasi di `.env`.
+- Cara memutuskan final: jalankan ulang 30 pertanyaan di `EVAL.md` (termasuk pertanyaan berbahasa Indonesia) menggunakan Vertex AI live API; ukur Recall@k, latency, dan biaya.
+- Bukti: _diisi hasil perbandingan live API di `EVAL.md`_
+- Konsekuensi: terikat rate limit (perlu batching dan exponential backoff); wajib menjalankan utilitas `re-embed` pada seluruh paper/chunk lama yang sebelumnya tersimpan dengan vektor sintetis.
 
 ## D-006: Hybrid search dan reranking
 - Tanggal: 2026-11-19
@@ -90,8 +97,38 @@ Catatan keputusan desain. Tambahkan entri baru di bawah setiap kali memilih anta
 - Konsekuensi: Memerlukan dua indeks di PostgreSQL (`hnsw` untuk pgvector dan `gin` untuk `tsvector`), serta pemanggilan tahap reranking sebelum konteks dikirim ke LLM.
 
 ## D-007: Model generasi (Gemini)
+- Tanggal: 2026-12-07
+- Status: diusulkan (revisi Fase 7)
+- Konteks: jawaban harus patuh pada konteks, menyertakan sitasi `[n]`, dan menolak saat info tidak ada. Model `gemini-1.5-flash` yang sebelumnya di-hardcode di `client.py` dan `reranker.py` sudah *deprecated/retired* (HTTP 404), dan endpoint `generativelanguage.googleapis.com` tidak cocok dengan API key Vertex AI (`AQ...`).
+- Opsi integrasi Vertex AI:
+  - A: `httpx` langsung ke REST endpoint `aiplatform.googleapis.com` (tanpa menambah dependensi baru).
+  - B: SDK resmi `google-genai` dengan `genai.Client(vertexai=True, api_key=...)` (memerlukan persetujuan penambahan dependensi sesuai `AGENTS.md`).
+- Keputusan (diusulkan): Gunakan **Vertex AI (`aiplatform.googleapis.com`)** dengan nama model chat & rerank yang dikonfigurasi lewat `.env` (memakai model Gemini Flash aktif yang diverifikasi dari dokumentasi resmi saat implementasi), ditambah retry *exponential backoff* pada HTTP 429/5xx.
+- Bukti: _diisi perbandingan akurasi, sitasi, penolakan, latency, dan biaya live API di `EVAL.md`; catat penyesuaian prompt di `PROMPTS.md`_
+- Konsekuensi: prompt perlu diuji ulang setelah migrasi model aktif selesai.
+
+## D-008: Query Rewriting, Pencarian Lintas Bahasa, dan Perluasan Konteks Reranker
+- Tanggal: 2026-12-07
 - Status: diusulkan
-- Konteks: jawaban harus patuh pada konteks, menyertakan sitasi `[n]`, dan menolak saat info tidak ada.
-- Keputusan sementara: pakai model Gemini dari satu penyedia yang sama dengan embedding. Nama model final dicek di dokumentasi resmi.
-- Bukti: _isi perbandingan akurasi, sitasi, penolakan, latency, dan biaya dari `EVAL.md`; catat penyesuaian prompt di `PROMPTS.md`_
-- Konsekuensi: prompt perlu diuji ulang jika model diganti.
+- Konteks: Beberapa penyebab langsung melesetnya hasil retrieval diimplementasi awal:
+  1. `plainto_tsquery("english", ...)` memakai operator `AND` ketat sehingga pertanyaan berbahasa Indonesia pada paper berbahasa Inggris sering mengembalikan 0 hasil keyword.
+  2. Pertanyaan lanjutan (*follow-up*) tidak membawa riwayat percakapan saat retrieval, dan `chat.py` menduplikasi pesan user terakhir di blok riwayat prompt.
+  3. `reranker.py` memotong cuplikan chunk hanya 300 karakter pertama (dari total 1200–1800 karakter) dan `top_k=5` terlalu sempit untuk pertanyaan sintesis.
+- Opsi:
+  - A: Pertahankan query mentah dan potongan reranker 300 karakter.
+  - B: Tambahkan tahap *Contextual Query Rewriting* (resolusi *follow-up* + ekstraksi keyword teknis Inggris), ubah query keyword menjadi berbasis `OR`/keyword terfilter, kecualikan pesan user aktif dari blok riwayat, perluas snippet reranker menjadi ~1200 karakter + metadata section/halaman, naikkan `top_k` default ke 7–8, dan beri penalti untuk section `references`.
+- Keputusan (diusulkan): Opsi B.
+- Bukti: _diukur melalui re-benchmark live di `EVAL.md`_
+- Konsekuensi: menambah 1 panggilan ringan untuk query rewriting saat dibutuhkan; dampak latensi dan kenaikan *Citation Page Recall* akan diukur ulang di `EVAL.md`.
+
+## D-009: Kebijakan Fallback Sintetis & Konfigurasi Environment
+- Tanggal: 2026-12-07
+- Status: diterima
+- Konteks: `env_file=".env"` relatif gagal terbaca saat backend dijalankan dari direktori `backend/`, dan kondisi `if not api_key or api_key.startswith("AQ.")` membuat mode `development` diam-diam mengembalikan jawaban *hardcoded* serta embedding sintetis tanpa memberi sinyal error ke pengguna.
+- Opsi:
+  - A: Fallback diam-diam saat API key kosong atau tidak dikenali.
+  - B: Flag opsional `ALLOW_OFFLINE_FALLBACK` di `.env`.
+  - C: Batasi fallback sintetis khusus `ENVIRONMENT=testing` saja + tampilkan error API yang eksplisit di UI pada mode `development`/`production` + resolve path `.env` secara absolut ke root repo.
+- Keputusan: Opsi C (dikonfirmasi pengguna pada 2026-12-07).
+- Bukti: audit langsung `backend/app/core/config.py`, `client.py`, `embedder.py`, dan `reranker.py`.
+- Konsekuensi: kegagalan autentikasi, model, atau kuota langsung terlihat jelas saat pengujian manual di UI, sementara suite `pytest` tetap berjalan cepat dan offline dengan `ENVIRONMENT=testing`.
