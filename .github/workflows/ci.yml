@@ -11,6 +11,21 @@ jobs:
     name: Backend Lint & Test
     runs-on: ubuntu-latest
 
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: telaah
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d telaah"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -31,9 +46,19 @@ jobs:
         run: |
           ruff check backend
 
+      - name: Run Database Migrations
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/telaah
+          ENVIRONMENT: testing
+        run: |
+          alembic upgrade head
+
       - name: Run Pytest
         env:
           PYTHONPATH: backend
+          DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/telaah
+          ENVIRONMENT: testing
         run: |
           pytest backend
 
@@ -48,7 +73,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
           cache: "npm"
           cache-dependency-path: frontend/package-lock.json
 
@@ -63,4 +88,3 @@ jobs:
       - name: Build Next.js
         working-directory: frontend
         run: npm run build
-
