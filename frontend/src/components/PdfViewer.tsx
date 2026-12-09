@@ -2,6 +2,17 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as pdfjsLib from "pdfjs-dist";
+import {
+  AlertCircle,
+  BookmarkCheck,
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+  RotateCcw,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 import { Citation, getStoredToken } from "@/lib/api";
 
 // Set PDF.js worker
@@ -31,6 +42,7 @@ export default function PdfViewer({
 }: PdfViewerProps) {
   const [pdfDoc, setPdfDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null);
   const [userPage, setUserPage] = useState(1);
+  const [draftPage, setDraftPage] = useState<string | null>(null);
   const [numPages, setNumPages] = useState(0);
   const [scale, setScale] = useState(1.2);
   const [isLoading, setIsLoading] = useState(true);
@@ -74,10 +86,10 @@ export default function PdfViewer({
           setIsLoading(false);
         }
       })
-      .catch((err) => {
+      .catch((err: unknown) => {
         if (isMounted) {
           console.error("Gagal membuka PDF:", err);
-          setError(err.message || "Gagal memuat dokumen PDF");
+          setError(err instanceof Error ? err.message : "Gagal memuat dokumen PDF");
           setIsLoading(false);
         }
       });
@@ -223,15 +235,30 @@ export default function PdfViewer({
     };
   }, [pdfDoc, currentPage, scale]);
 
-  // Navigasi kontrol
+  // Navigasi kontrol (hitung dari currentPage agar sinkron saat berpindah dari sitasi)
   const handlePrevPage = () => {
+    const next = Math.max(1, currentPage - 1);
     onClearCitation?.();
-    setUserPage((prev) => Math.max(1, prev - 1));
+    setDraftPage(null);
+    setUserPage(next);
   };
 
   const handleNextPage = () => {
+    const next = Math.min(numPages || 1, currentPage + 1);
     onClearCitation?.();
-    setUserPage((prev) => Math.min(numPages, prev + 1));
+    setDraftPage(null);
+    setUserPage(next);
+  };
+
+  const commitPageJump = () => {
+    if (draftPage === null) return;
+    const parsed = parseInt(draftPage, 10);
+    if (!Number.isNaN(parsed) && numPages > 0) {
+      const clamped = Math.max(1, Math.min(numPages, parsed));
+      onClearCitation?.();
+      setUserPage(clamped);
+    }
+    setDraftPage(null);
   };
 
   const handleZoomIn = () => {
@@ -249,10 +276,7 @@ export default function PdfViewer({
   if (isLoading) {
     return (
       <div className="flex h-full flex-col items-center justify-center p-8 text-center text-slate-500 bg-slate-50">
-        <svg className="animate-spin h-8 w-8 text-blue-600 mb-3" viewBox="0 0 24 24" fill="none">
-          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
-        </svg>
+        <Loader2 className="animate-spin h-8 w-8 text-indigo-600 mb-3" />
         <div className="text-sm font-semibold text-slate-700">Memuat Dokumen PDF...</div>
         <div className="text-xs text-slate-400 mt-1">Mengunduh lembaran teks dan layout asli</div>
       </div>
@@ -262,14 +286,15 @@ export default function PdfViewer({
   if (error) {
     return (
       <div className="flex h-full flex-col items-center justify-center p-8 text-center bg-slate-50">
-        <div className="w-10 h-10 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center font-bold mb-2">
-          !
+        <div className="w-10 h-10 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mb-2">
+          <AlertCircle className="w-5 h-5" />
         </div>
         <h4 className="text-sm font-bold text-slate-800 mb-1">Tidak Dapat Menampilkan PDF</h4>
         <p className="text-xs text-slate-500 mb-4 max-w-xs">{error}</p>
         <button
+          type="button"
           onClick={() => window.location.reload()}
-          className="px-3 py-1.5 bg-blue-600 text-white text-xs font-semibold rounded-lg hover:bg-blue-700 transition"
+          className="px-3.5 py-1.5 bg-indigo-600 text-white text-xs font-semibold rounded-lg hover:bg-indigo-700 transition cursor-pointer"
         >
           Muat Ulang
         </button>
@@ -280,80 +305,122 @@ export default function PdfViewer({
   return (
     <div className="flex flex-col h-full bg-slate-200/70 overflow-hidden select-none">
       {/* Toolbar PDF Viewer */}
-      <div className="h-10 border-b border-slate-300 bg-white px-3 flex items-center justify-between text-xs text-slate-700 shrink-0 shadow-sm z-10">
-        {/* Navigasi Halaman */}
-        <div className="flex items-center gap-1.5">
+      <div className="h-11 border-b border-slate-200 bg-white px-3 flex items-center justify-between text-xs text-slate-700 shrink-0 shadow-2xs z-10 gap-2">
+        {/* Navigasi Halaman + Input Lompat Langsung */}
+        <div className="flex items-center gap-1">
           <button
+            type="button"
             onClick={handlePrevPage}
             disabled={currentPage <= 1}
             title="Halaman Sebelumnya"
-            className="p-1 rounded hover:bg-slate-100 disabled:opacity-30 disabled:hover:bg-transparent transition text-slate-700 font-bold"
+            aria-label="Halaman Sebelumnya"
+            className="p-1.5 rounded-lg hover:bg-slate-100 disabled:opacity-30 disabled:hover:bg-transparent transition text-slate-700 cursor-pointer"
           >
-            ◀
+            <ChevronLeft className="w-4 h-4" />
           </button>
-          <span className="text-xs font-medium text-slate-700">
-            Hal. <span className="font-bold">{currentPage}</span> / {numPages}
-          </span>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              commitPageJump();
+            }}
+            className="flex items-center gap-1.5 px-1"
+          >
+            <span className="text-xs text-slate-500">Hal.</span>
+            <input
+              type="text"
+              inputMode="numeric"
+              aria-label="Nomor halaman"
+              value={draftPage ?? String(currentPage)}
+              onFocus={() => setDraftPage(String(currentPage))}
+              onChange={(e) => setDraftPage(e.target.value.replace(/[^0-9]/g, ""))}
+              onBlur={commitPageJump}
+              className="w-10 text-center py-0.5 text-xs font-bold text-slate-800 bg-slate-50 border border-slate-200 rounded focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white"
+            />
+            <span className="text-xs text-slate-500">/ {numPages}</span>
+          </form>
+
           <button
+            type="button"
             onClick={handleNextPage}
             disabled={currentPage >= numPages}
             title="Halaman Berikutnya"
-            className="p-1 rounded hover:bg-slate-100 disabled:opacity-30 disabled:hover:bg-transparent transition text-slate-700 font-bold"
+            aria-label="Halaman Berikutnya"
+            className="p-1.5 rounded-lg hover:bg-slate-100 disabled:opacity-30 disabled:hover:bg-transparent transition text-slate-700 cursor-pointer"
           >
-            ▶
+            <ChevronRight className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Informasi Sitasi Aktif */}
-        {selectedCitation && (
-          <div className="flex items-center gap-2 bg-amber-50 border border-amber-300 px-2.5 py-0.5 rounded-full text-[11px] font-semibold text-amber-800 animate-pulse">
-            <span>
-              🎯 Sitasi [{selectedCitation.citation_number}] (Hal. {selectedCitation.page_start || currentPage})
-            </span>
-            {onClearCitation && (
-              <button
-                onClick={onClearCitation}
-                className="text-amber-700 hover:text-amber-950 ml-1 font-bold"
-                title="Hapus Penyorotan"
-              >
-                ✕
-              </button>
-            )}
-          </div>
-        )}
-
         {/* Kontrol Zoom */}
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1">
           <button
+            type="button"
             onClick={handleZoomOut}
             title="Perkecil (-)"
-            className="w-6 h-6 flex items-center justify-center rounded hover:bg-slate-100 text-slate-700 font-bold"
+            aria-label="Perkecil PDF"
+            className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-700 transition cursor-pointer"
           >
-            -
+            <ZoomOut className="w-3.5 h-3.5" />
           </button>
           <button
+            type="button"
             onClick={handleResetZoom}
-            title="Reset Zoom"
-            className="px-1.5 py-0.5 rounded hover:bg-slate-100 text-[11px] font-semibold text-slate-600"
+            title="Reset Zoom (120%)"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-slate-100 text-[11px] font-semibold text-slate-600 transition cursor-pointer"
           >
-            {Math.round(scale * 100)}%
+            <span>{Math.round(scale * 100)}%</span>
+            {scale !== 1.2 && <RotateCcw className="w-3 h-3 text-slate-400" />}
           </button>
           <button
+            type="button"
             onClick={handleZoomIn}
             title="Perbesar (+)"
-            className="w-6 h-6 flex items-center justify-center rounded hover:bg-slate-100 text-slate-700 font-bold"
+            aria-label="Perbesar PDF"
+            className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-700 transition cursor-pointer"
           >
-            +
+            <ZoomIn className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
+
+      {/* Bar Info Sitasi Aktif */}
+      {selectedCitation && (
+        <div className="bg-amber-50 border-b border-amber-200 px-3 py-2 flex items-center justify-between gap-2 text-xs text-amber-900 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <BookmarkCheck className="w-4 h-4 text-amber-700 shrink-0" />
+            <span className="font-bold shrink-0">
+              Sitasi [{selectedCitation.citation_number}]
+            </span>
+            <span className="text-amber-700 shrink-0">
+              {selectedCitation.section || "Umum"} · Hal. {selectedCitation.page_start || currentPage}
+            </span>
+            {selectedCitation.snippet && (
+              <span className="hidden sm:inline text-amber-800/90 italic truncate">
+                &ldquo;{selectedCitation.snippet}&rdquo;
+              </span>
+            )}
+          </div>
+          {onClearCitation && (
+            <button
+              type="button"
+              onClick={onClearCitation}
+              className="p-1 text-amber-700 hover:text-amber-950 hover:bg-amber-100 rounded transition shrink-0 cursor-pointer"
+              title="Hapus Penyorotan"
+              aria-label="Hapus Penyorotan"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Area Canvas PDF dan Overlay Penyorotan (Highlighting) */}
       <div
         ref={containerRef}
         className="flex-1 overflow-auto p-4 flex justify-center items-start relative bg-slate-300/40"
       >
-        <div className="relative shadow-xl bg-white border border-slate-300 rounded-sm overflow-hidden">
+        <div className="relative shadow-lg bg-white border border-slate-300 rounded-sm overflow-hidden">
           {/* Canvas PDF Asli */}
           <canvas ref={canvasRef} className="block" />
 
@@ -368,14 +435,14 @@ export default function PdfViewer({
                   width: `${rect.w}px`,
                   height: `${rect.h}px`,
                 }}
-                className="absolute bg-amber-400/35 border-2 border-amber-500 rounded-sm shadow-sm animate-pulse z-20 pointer-events-auto"
+                className="absolute bg-amber-300/35 border-2 border-amber-500 rounded-xs shadow-2xs z-20 pointer-events-auto"
                 title={
                   selectedCitation
                     ? `Sitasi [${selectedCitation.citation_number}]: ${selectedCitation.snippet}`
                     : "Kutipan Dokumen"
                 }
               >
-                <span className="absolute -top-5 left-0 px-1 py-0.2 bg-amber-600 text-white text-[9px] font-bold rounded shadow">
+                <span className="absolute -top-5 left-0 px-1.5 py-0.2 bg-amber-600 text-white text-[10px] font-bold rounded shadow-xs">
                   [{selectedCitation?.citation_number || "Kutipan"}]
                 </span>
               </div>

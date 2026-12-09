@@ -43,7 +43,7 @@ Membaca dan membedah paper ilmiah berbahasa Inggris seringkali memakan waktu ber
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────┐
 │                         Frontend: Next.js 16 (App Router)                        │
-│     Split-View Layout · React-PDF · Bounding Box Canvas · SSE Streaming Chat    │
+│     Split-View Layout · PDF.js · Bounding Box Canvas · SSE Streaming Chat       │
 └────────────────────────────────────────┬─────────────────────────────────────────┘
                                          │ REST API / SSE
 ┌────────────────────────────────────────▼─────────────────────────────────────────┐
@@ -51,18 +51,18 @@ Membaca dan membedah paper ilmiah berbahasa Inggris seringkali memakan waktu ber
 │                                                                                  │
 │  ┌─────────────────────────── Ingestion Pipeline ─────────────────────────────┐  │
 │  │ 1. Validator: Cek MIME application/pdf & Magic Bytes %PDF-                 │  │
-│  │ 2. PyMuPDF Parser: Ekstrak teks & koordinat bounding box (x0, y0, x1, y1)  │  │
+│  │ 2. PyMuPDF Parser: Ekstrak teks, bacaan 2-kolom & bbox (x0, y0, x1, y1)    │  │
 │  │ 3. Section Classifier: Deteksi IMRaD & hierarki heading                    │  │
-│  │ 4. Section-Aware Chunker: Potong per kalimat dengan batas overlap token    │  │
-│  │ 5. Batch Embedder: Gemini text-embedding-004 (768 dimensi)                 │  │
+│  │ 4. Section-Aware Chunker: Potong per kalimat + overlap & prefix konteks    │  │
+│  │ 5. Batch Embedder: Gemini gemini-embedding-001 (768 dimensi)               │  │
 │  └─────────────────────────────────────┬──────────────────────────────────────┘  │
 │                                        │                                         │
 │  ┌─────────────────────────── Retrieval & Generation ─────────────────────────┐  │
-│  │ 1. Query Embedder: Embedding pertanyaan pengguna (RETRIEVAL_QUERY)         │  │
-│  │ 2. Hybrid Search: Vector Cosine Similarity (pgvector) + BM25 (tsvector)    │  │
+│  │ 1. Query Rewriter (query-rewrite-v1) & Query Embedder (RETRIEVAL_QUERY)    │  │
+│  │ 2. Hybrid Search: Vector Cosine Similarity (pgvector) + BM25 (tsvector OR) │  │
 │  │ 3. RRF (Reciprocal Rank Fusion): Gabungkan skor dense + sparse             │  │
-│  │ 4. Cross-Encoder Reranker: Skor ulang top-K kandidat chunk teks            │  │
-│  │ 5. Grounded Prompt & SSE Streamer: Gemini 2.5 Flash / 1.5 Pro              │  │
+│  │ 4. Reranker (rerank-v2): Skor ulang kandidat + penalti references          │  │
+│  │ 5. Grounded Prompt & SSE Streamer: Gemini 3.5 Flash Lite                   │  │
 │  └─────────────────────────────────────┬──────────────────────────────────────┘  │
 └────────────────────────────────────────┼─────────────────────────────────────────┘
                                          │ Async SQLAlchemy + asyncpg
@@ -80,19 +80,19 @@ Membaca dan membedah paper ilmiah berbahasa Inggris seringkali memakan waktu ber
 
 ## 📊 Hasil Evaluasi & Benchmark Ilmiah
 
-Berdasarkan pengujian pada benchmark dataset ilmiah di [`eval/dataset.jsonl`](./eval/dataset.jsonl) (5 paper representatif: *Attention Is All You Need*, *BERT*, *LoRA*, *ResNet*, *Diffusion Models* dengan 30 pertanyaan acuan beranotasi sitasi), berikut perbandingan mode retrieval yang dicatat di [`EVAL.md`](./EVAL.md):
+Berdasarkan pengujian live API Google AI Studio (`gemini-embedding-001` 768-dim & `gemini-3.5-flash-lite`) pada benchmark dataset ilmiah di [`eval/dataset.jsonl`](./eval/dataset.jsonl) (5 paper representatif: *Attention Is All You Need*, *BERT*, *LoRA*, *ResNet*, *Diffusion Models* dengan 30 pertanyaan acuan beranotasi sitasi), berikut perbandingan mode retrieval yang dicatat di [`EVAL.md`](./EVAL.md):
 
 | Mode Retrieval | Token F1 | ROUGE-L | Refusal Acc (Anti-Halusinasi) | Citation Page Recall | Latency p50 | Latency p95 | Cost / Query |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Vector Saja** (Dense Cosine) | 0.4485 | 0.3802 | 100.00% | 45.00% | **0.5 ms** | 1.8 ms | $0.000078 |
-| **BM25 Saja** (PostgreSQL FTS) | 0.5401 | 0.4728 | 100.00% | 81.67% | 0.8 ms | 2.1 ms | $0.000078 |
-| **Hybrid RRF** (Dense + Sparse) | 0.5186 | 0.4560 | 100.00% | 68.33% | 0.7 ms | 2.4 ms | $0.000078 |
-| **Hybrid + Reranker** *(Default)* | **0.5594** | **0.4901** | **100.00%** | **85.00%** | 0.9 ms | **2.6 ms** | **$0.000078** |
+| **Vector Saja** (Dense Cosine) | 61.41% | 57.30% | 100.00% | 93.33% | 3761.7 ms | 7454.9 ms | $0.000115 |
+| **BM25 Saja** (PostgreSQL FTS) | **61.52%** | **57.79%** | 100.00% | 81.67% | **1904.3 ms** | **3431.7 ms** | **$0.000110** |
+| **Hybrid RRF** (Dense + Sparse) | 53.48% | 49.72% | 100.00% | 93.33% | 2146.4 ms | 4968.2 ms | $0.000118 |
+| **Hybrid + Reranker** *(Default)* | 60.58% | 56.96% | **100.00%** | **96.67%** | 2472.9 ms | 4414.7 ms | $0.000116 |
 
 ### Temuan Kunci:
-1. **Peningkatan Recall Sitasi drastis**: Mode *Hybrid + Reranking* mencapai **85.00%** Citation Recall (+40.00% dibandingkan Vector saja), sangat unggul dalam menemukan angka spesifik, akronim, dan tabel metrik.
+1. **Cakupan Sitasi Tertinggi (*96.67% Citation Page Recall*)**: Mode *Hybrid + Reranking* mencapai **96.67%** Citation Recall (**100.00%** pada seluruh pertanyaan *factual*, *table_figure*, dan *reasoning*), unggul +3.3 poin dari Vector Saja dan +15.0 poin dari BM25 Saja.
 2. **Nol Halusinasi (*100% Refusal Accuracy*)**: Pada pertanyaan yang sengaja dibuat tidak relevan atau tidak terdapat di paper, model secara konsisten menolak menjawab (*"Informasi tidak ditemukan dalam paper ini"*).
-3. **Latensi Sub-Milidetik**: Eksekusi ranking di PostgreSQL dan Cross-Encoder reranker lokal memiliki p50 latensi hanya **0.9 ms**, sangat responsif untuk kebutuhan streaming interaktif.
+3. **Retrieval Sangat Cepat & Biaya Terjangkau**: Tahap retrieval lokal rata-rata hanya **3.7 ms** dengan latensi end-to-end p50 **2472.9 ms** (< 3 detik target MVP) dan biaya hanya **\$0.000116 / kueri** (~Rp 1,9 / kueri).
 
 ---
 
@@ -117,11 +117,11 @@ Skrip ini akan otomatis menyiapkan:
 
 ## 🛠️ Tech Stack
 
-- **Frontend**: Next.js 16 (App Router), TypeScript (Strict Mode), Tailwind CSS, React-PDF, Lucide Icons.
+- **Frontend**: Next.js 16 (App Router), TypeScript (Strict Mode), Tailwind CSS, PDF.js (`pdfjs-dist`), Lucide React.
 - **Backend**: FastAPI 0.115, Pydantic v2, PyMuPDF (Fitz), SQLAlchemy 2.0 (Async), Alembic, HTTPX.
 - **Database**: PostgreSQL 16 dengan ekstensi `pgvector` & Full-Text Search GIN.
-- **AI & Reranker**: Google Gemini API (`text-embedding-004` & Gemini LLM), Cross-Encoder similarity reranker.
-- **Evaluasi & Pengujian**: Custom evaluation suite (`eval/run_eval.py`), Pytest Asyncio, Ruff.
+- **AI & Reranker**: Google AI Studio Gemini API (`gemini-embedding-001` 768-dim & `gemini-3.5-flash-lite`, mendukung opsi `vertex_ai`), Contextual Query Rewriting (`query-rewrite-v1`), dan Reranker (`rerank-v2`).
+- **Evaluasi & Pengujian**: Custom evaluation suite (`eval/run_comparison.py`), Pytest Asyncio, Ruff.
 
 ---
 
@@ -130,7 +130,7 @@ Skrip ini akan otomatis menyiapkan:
 ### Prasyarat
 - [Docker Desktop](https://www.docker.com/) (untuk PostgreSQL + pgvector)
 - [Python 3.11+](https://www.python.org/)
-- [Node.js 20+](https://nodejs.org/)
+- [Node.js 24+](https://nodejs.org/)
 
 ### 1. Klon Repositori & Persiapan Environment
 ```bash
@@ -201,9 +201,13 @@ npm run lint
 npm run build
 ```
 
-### 3. Menjalankan Pipeline Benchmark Evaluasi
+### 3. Menjalankan Pipeline Benchmark Evaluasi & Re-embed
 ```bash
-python eval/run_eval.py --mode hybrid_rerank --output eval/results/eval_results.json
+# Jalankan komparasi 4 strategi retrieval (live API sesuai .env)
+python eval/run_comparison.py
+
+# (Opsional) Re-embed seluruh chunk paper lokal jika mengganti model/provider embedding
+python backend/scripts/reembed_chunks.py
 ```
 
 ---
@@ -213,10 +217,12 @@ python eval/run_eval.py --mode hybrid_rerank --output eval/results/eval_results.
 - [x] **Fase 0: Setup dasar** (Next.js, FastAPI, PostgreSQL + pgvector Docker, Alembic, CI/CD).
 - [x] **Fase 1: Auth & Paper Management** (JWT auth, upload PDF magic bytes, import arXiv API, isolasi multi-tenant).
 - [x] **Fase 2: Ingestion Pipeline** (PyMuPDF parser, IMRaD section detection, sentence chunking, Gemini embeddings, PostgreSQL GIN full-text index).
-- [x] **Fase 3: Retrieval & Chat MVP** (Hybrid search RRF, Cross-encoder reranking, SSE streaming chat, sitasi interaktif `[1]` dengan sorotan bounding box PDF, multi-session chat).
+- [x] **Fase 3: Retrieval & Chat MVP** (Hybrid search RRF, reranking, SSE streaming chat, sitasi interaktif `[1]` dengan sorotan bounding box PDF, multi-session chat).
 - [x] **Fase 4: Fitur Ekstraksi & Pendukung** (Structured summary cards 7 elemen ilmiah, seleksi teks "jelaskan istilah").
 - [x] **Fase 5: Evaluasi & Benchmark** (Dataset 5 paper & 30 Q&A, skrip evaluasi otomatis, perbandingan 4 mode retrieval di `EVAL.md`, dashboard visual `/eval`).
 - [x] **Fase 6: Hardening & Finalisasi** (Sliding-window rate limiter, security audit & input sanitization, akun demo + seed script, README akhir).
+- [x] **Fase 7: Perbaikan Kualitas RAG & Integrasi Live API** (Google AI Studio `gemini-embedding-001` & `gemini-3.5-flash-lite`, Contextual Query Rewriting, BM25 lintas bahasa ID–EN, reading order 2-kolom + sentence overlap, pelacakan token/latensi, benchmark live API).
+- [x] **Fase 8: Penyempurnaan UI/UX & Konsistensi Desain** (Light mode akademik Indigo–Slate terpadu, `lucide-react`, `AppHeader`, renderer Markdown+sitasi, switcher PDF/Asisten responsif mobile, sinkronisasi dashboard `/eval` dengan data live).
 - [ ] **Deploy Production** *(Opsional / Fase Berikutnya)*: Deploy backend + pgvector di Railway/Fly.io dan frontend di Vercel.
 
 ---

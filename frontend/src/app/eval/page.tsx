@@ -1,8 +1,35 @@
 "use client";
 
-import Link from "next/link";
 import React, { useEffect, useState } from "react";
+import {
+  AlertCircle,
+  BookMarked,
+  CheckCircle2,
+  Coins,
+  ExternalLink,
+  Gauge,
+  Loader2,
+  ShieldCheck,
+  Target,
+  Terminal,
+} from "lucide-react";
+import { AppHeader } from "@/components/AppHeader";
 import { EvalDashboardResponse, getEvalSummary } from "@/lib/api";
+
+function RecallProgressBar({
+  ratio,
+  barClass,
+}: {
+  ratio?: number;
+  barClass: string;
+}) {
+  const pct = Math.min(100, Math.max(0, (ratio ?? 0) * 100));
+  return (
+    <div className="w-24 mx-auto bg-slate-100 rounded-full h-1.5 overflow-hidden mt-1.5">
+      <div className={`${barClass} h-1.5 rounded-full`} style={{ width: `${pct}%` }}></div>
+    </div>
+  );
+}
 
 export default function EvalDashboardPage() {
   const [data, setData] = useState<EvalDashboardResponse | null>(null);
@@ -61,74 +88,47 @@ export default function EvalDashboardPage() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col font-sans">
-      {/* Top Navigation */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <Link
-              href="/papers"
-              className="flex items-center gap-2 text-indigo-600 font-bold text-xl hover:opacity-90 transition-opacity"
-            >
-              <span className="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center font-black text-lg shadow-sm">
-                T
-              </span>
-              Telaah
-            </Link>
-            <span className="text-slate-300">/</span>
-            <div className="flex items-center gap-2">
-              <span className="font-semibold text-slate-800">Evaluasi & Benchmark</span>
-              <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800">
-                EVAL.md
-              </span>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <Link
-              href="/papers"
-              className="px-3.5 py-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors flex items-center gap-1.5"
-            >
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-              </svg>
-              Kembali ke Dashboard
-            </Link>
-          </div>
-        </div>
-      </header>
+      <AppHeader
+        activePage="eval"
+        subtitle="Evaluasi & Benchmark"
+        maxWidthClass="max-w-7xl"
+      />
 
       {/* Main Content */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
         {/* Hero Section */}
-        <div className="bg-gradient-to-r from-indigo-900 via-indigo-800 to-slate-900 rounded-2xl p-6 sm:p-8 text-white shadow-xl relative overflow-hidden">
+        <div className="bg-gradient-to-r from-indigo-900 via-indigo-800 to-slate-900 rounded-2xl p-6 sm:p-8 text-white shadow-lg relative overflow-hidden">
           <div className="relative z-10 max-w-3xl space-y-3">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-700/60 border border-indigo-500/30 text-xs font-medium text-indigo-200">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-              Bukti Kuantitatif Live API ({totalQueries} Pertanyaan Uji &amp; {totalPapers} Paper)
-              {data?.timestamp ? ` · Diperbarui ${data.timestamp}` : ""}
+              <span>
+                Bukti Kuantitatif Live API ({totalQueries} Pertanyaan Uji &amp; {totalPapers} Paper)
+                {data?.timestamp ? ` · Diperbarui ${data.timestamp}` : ""}
+              </span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-              Laporan Evaluasi Ilmiah & Benchmark RAG
+              Laporan Evaluasi Ilmiah &amp; Benchmark RAG
             </h1>
             <p className="text-sm sm:text-base text-indigo-200 leading-relaxed">
-              Hasil pengujian akurasi jawaban, cakupan sitasi halaman dokumen, pencegahan halusinasi, profil latency,
-              dan efisiensi biaya API per kueri pada pipeline Telaah.
+              Hasil pengujian akurasi jawaban, cakupan sitasi halaman dokumen, pencegahan
+              halusinasi, profil latency, dan efisiensi biaya API per kueri pada pipeline Telaah.
             </p>
           </div>
-          <div className="absolute right-0 bottom-0 translate-x-10 translate-y-10 opacity-10 pointer-events-none">
-            <svg className="w-96 h-96 text-white" fill="currentColor" viewBox="0 0 24 24">
-              <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z" />
-            </svg>
+          <div className="absolute right-6 bottom-6 opacity-10 pointer-events-none hidden sm:block">
+            <CheckCircle2 className="w-40 h-40 text-white" />
           </div>
         </div>
 
         {loading ? (
           <div className="py-20 flex flex-col items-center justify-center space-y-4">
-            <div className="w-10 h-10 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin"></div>
+            <Loader2 className="w-9 h-9 text-indigo-600 animate-spin" />
             <p className="text-sm text-slate-500 font-medium">Memuat data metrik evaluasi...</p>
           </div>
         ) : error || !data ? (
-          <div className="bg-rose-50 border border-rose-200 rounded-xl p-6 text-center space-y-2">
+          <div className="bg-rose-50 border border-rose-200 rounded-2xl p-6 text-center space-y-2">
+            <div className="flex justify-center text-rose-600">
+              <AlertCircle className="w-6 h-6" />
+            </div>
             <p className="font-semibold text-rose-800">Gagal Memuat Hasil Evaluasi</p>
             <p className="text-sm text-rose-600">{error || "Data evaluasi belum tersedia."}</p>
           </div>
@@ -137,19 +137,22 @@ export default function EvalDashboardPage() {
             {/* Top Stat Highlights */}
             <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
               {/* Card 1: F1 */}
-              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-1">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  Akurasi Jawaban
-                </span>
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-1.5">
+                <div className="flex items-center justify-between text-slate-500">
+                  <span className="text-xs font-semibold uppercase tracking-wider">
+                    Akurasi Jawaban
+                  </span>
+                  <Target className="w-4 h-4 text-indigo-500" />
+                </div>
                 <div className="flex items-baseline gap-2">
                   <span className="text-3xl font-extrabold text-indigo-600">
                     {hybridRerank ? `${(hybridRerank.avg_token_f1 * 100).toFixed(1)}%` : "-"}
                   </span>
-                  <span className="text-xs font-medium text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded">
+                  <span className="text-xs font-medium text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">
                     Token F1
                   </span>
                 </div>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-500">
                   {hybridRerank
                     ? `ROUGE-L ${(hybridRerank.avg_rouge_l * 100).toFixed(1)}% · Grounding ${(hybridRerank.avg_grounding_rate * 100).toFixed(1)}%`
                     : "-"}
@@ -157,19 +160,24 @@ export default function EvalDashboardPage() {
               </div>
 
               {/* Card 2: Citation Recall */}
-              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-1">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  Cakupan Sitasi
-                </span>
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-1.5">
+                <div className="flex items-center justify-between text-slate-500">
+                  <span className="text-xs font-semibold uppercase tracking-wider">
+                    Cakupan Sitasi
+                  </span>
+                  <BookMarked className="w-4 h-4 text-emerald-600" />
+                </div>
                 <div className="flex items-baseline gap-2">
                   <span className="text-3xl font-extrabold text-emerald-600">
-                    {hybridRerank ? `${(hybridRerank.avg_citation_page_recall * 100).toFixed(1)}%` : "-"}
+                    {hybridRerank
+                      ? `${(hybridRerank.avg_citation_page_recall * 100).toFixed(1)}%`
+                      : "-"}
                   </span>
-                  <span className="text-xs font-medium text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded">
+                  <span className="text-xs font-medium text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">
                     Page Recall
                   </span>
                 </div>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-500">
                   {citationDeltaVsVector && citationDeltaVsBm25
                     ? `${citationDeltaVsVector} vs Vektor · ${citationDeltaVsBm25} vs BM25`
                     : "-"}
@@ -177,19 +185,22 @@ export default function EvalDashboardPage() {
               </div>
 
               {/* Card 3: Anti-Hallucination */}
-              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-1">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  Anti-Halusinasi
-                </span>
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-1.5">
+                <div className="flex items-center justify-between text-slate-500">
+                  <span className="text-xs font-semibold uppercase tracking-wider">
+                    Anti-Halusinasi
+                  </span>
+                  <ShieldCheck className="w-4 h-4 text-indigo-600" />
+                </div>
                 <div className="flex items-baseline gap-2">
                   <span className="text-3xl font-extrabold text-indigo-600">
                     {hybridRerank ? `${(hybridRerank.refusal_accuracy * 100).toFixed(0)}%` : "-"}
                   </span>
-                  <span className="text-xs font-medium text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded">
+                  <span className="text-xs font-medium text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded">
                     Refusal Acc
                   </span>
                 </div>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-500">
                   {hallucinationPct !== null
                     ? `${hallucinationPct}% halusinasi pada unanswerable`
                     : "-"}
@@ -197,17 +208,20 @@ export default function EvalDashboardPage() {
               </div>
 
               {/* Card 4: Latency */}
-              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-1">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  Latency (p50)
-                </span>
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-1.5">
+                <div className="flex items-center justify-between text-slate-500">
+                  <span className="text-xs font-semibold uppercase tracking-wider">
+                    Latency (p50)
+                  </span>
+                  <Gauge className="w-4 h-4 text-slate-600" />
+                </div>
                 <div className="flex items-baseline gap-2">
                   <span className="text-3xl font-extrabold text-slate-800">
                     {hybridRerank ? `${hybridRerank.latency_ms.p50.toFixed(1)}` : "-"}
                   </span>
                   <span className="text-xs text-slate-500">ms</span>
                 </div>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-500">
                   {hybridRerank
                     ? `Retrieval ${hybridRerank.latency_ms.retrieval_mean.toFixed(1)} ms · End-to-end ${hybridRerank.latency_ms.p50 < 3000 ? "< 3 dtk" : `${(hybridRerank.latency_ms.p50 / 1000).toFixed(1)} dtk`}`
                     : "-"}
@@ -215,30 +229,34 @@ export default function EvalDashboardPage() {
               </div>
 
               {/* Card 5: Cost */}
-              <div className="col-span-2 lg:col-span-1 bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-1">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  Biaya / Kueri
-                </span>
+              <div className="col-span-2 lg:col-span-1 bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-1.5">
+                <div className="flex items-center justify-between text-slate-500">
+                  <span className="text-xs font-semibold uppercase tracking-wider">
+                    Biaya / Kueri
+                  </span>
+                  <Coins className="w-4 h-4 text-amber-600" />
+                </div>
                 <div className="flex items-baseline gap-1">
                   <span className="text-2xl font-extrabold text-slate-800">
                     {hybridRerank ? `$${hybridRerank.cost_usd.avg_per_query.toFixed(6)}` : "-"}
                   </span>
                 </div>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-500">
                   {estimatedIdr ? `~Rp ${estimatedIdr} / kueri (Gemini Live API)` : "-"}
                 </p>
               </div>
             </div>
 
             {/* Strategy Comparison Matrix */}
-            <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
               <div className="p-6 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                 <div>
                   <h2 className="text-lg font-bold text-slate-800">
                     Matriks Perbandingan Strategi Retrieval
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Membandingkan 4 arsitektur pencarian teks pada {totalQueries} butir pertanyaan ilmiah acuan
+                    Membandingkan 4 arsitektur pencarian teks pada {totalQueries} butir pertanyaan
+                    ilmiah acuan
                   </p>
                 </div>
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
@@ -274,7 +292,17 @@ export default function EvalDashboardPage() {
                         {vectorOnly ? `${(vectorOnly.avg_rouge_l * 100).toFixed(2)}%` : "-"}
                       </td>
                       <td className="py-4 px-4 text-center text-amber-600 font-semibold">
-                        {vectorOnly ? `${(vectorOnly.avg_citation_page_recall * 100).toFixed(2)}%` : "-"}
+                        <div>
+                          {vectorOnly
+                            ? `${(vectorOnly.avg_citation_page_recall * 100).toFixed(2)}%`
+                            : "-"}
+                        </div>
+                        {vectorOnly && (
+                          <RecallProgressBar
+                            ratio={vectorOnly.avg_citation_page_recall}
+                            barClass="bg-amber-500"
+                          />
+                        )}
                       </td>
                       <td className="py-4 px-4 text-center text-emerald-600">
                         {vectorOnly ? `${(vectorOnly.refusal_accuracy * 100).toFixed(0)}%` : "-"}
@@ -290,7 +318,7 @@ export default function EvalDashboardPage() {
                     {/* Row 2: BM25 only */}
                     <tr className="hover:bg-slate-50/50 transition-colors">
                       <td className="py-4 px-6 flex items-center gap-2">
-                        <span className="w-2 h-2 rounded-full bg-blue-400"></span>
+                        <span className="w-2 h-2 rounded-full bg-blue-500"></span>
                         <span className="text-slate-800">Kata Kunci Saja (BM25 Sparse)</span>
                       </td>
                       <td className="py-4 px-4 text-center text-slate-700">
@@ -300,7 +328,17 @@ export default function EvalDashboardPage() {
                         {bm25Only ? `${(bm25Only.avg_rouge_l * 100).toFixed(2)}%` : "-"}
                       </td>
                       <td className="py-4 px-4 text-center text-blue-600 font-semibold">
-                        {bm25Only ? `${(bm25Only.avg_citation_page_recall * 100).toFixed(2)}%` : "-"}
+                        <div>
+                          {bm25Only
+                            ? `${(bm25Only.avg_citation_page_recall * 100).toFixed(2)}%`
+                            : "-"}
+                        </div>
+                        {bm25Only && (
+                          <RecallProgressBar
+                            ratio={bm25Only.avg_citation_page_recall}
+                            barClass="bg-blue-500"
+                          />
+                        )}
                       </td>
                       <td className="py-4 px-4 text-center text-emerald-600">
                         {bm25Only ? `${(bm25Only.refusal_accuracy * 100).toFixed(0)}%` : "-"}
@@ -316,7 +354,7 @@ export default function EvalDashboardPage() {
                     {/* Row 3: Hybrid RRF */}
                     <tr className="hover:bg-slate-50/50 transition-colors">
                       <td className="py-4 px-6 flex items-center gap-2">
-                        <span className="w-2 h-2 rounded-full bg-indigo-400"></span>
+                        <span className="w-2 h-2 rounded-full bg-indigo-500"></span>
                         <span className="text-slate-800">Vektor + BM25 (RRF Fusion)</span>
                       </td>
                       <td className="py-4 px-4 text-center text-slate-700">
@@ -326,7 +364,17 @@ export default function EvalDashboardPage() {
                         {hybridOnly ? `${(hybridOnly.avg_rouge_l * 100).toFixed(2)}%` : "-"}
                       </td>
                       <td className="py-4 px-4 text-center text-indigo-600 font-semibold">
-                        {hybridOnly ? `${(hybridOnly.avg_citation_page_recall * 100).toFixed(2)}%` : "-"}
+                        <div>
+                          {hybridOnly
+                            ? `${(hybridOnly.avg_citation_page_recall * 100).toFixed(2)}%`
+                            : "-"}
+                        </div>
+                        {hybridOnly && (
+                          <RecallProgressBar
+                            ratio={hybridOnly.avg_citation_page_recall}
+                            barClass="bg-indigo-500"
+                          />
+                        )}
                       </td>
                       <td className="py-4 px-4 text-center text-emerald-600">
                         {hybridOnly ? `${(hybridOnly.refusal_accuracy * 100).toFixed(0)}%` : "-"}
@@ -342,8 +390,10 @@ export default function EvalDashboardPage() {
                     {/* Row 4: Hybrid + Reranking (WINNER) */}
                     <tr className="bg-emerald-50/40 hover:bg-emerald-50/70 transition-colors border-l-4 border-l-emerald-600 font-semibold">
                       <td className="py-4 px-6 flex items-center gap-2">
-                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 animate-pulse"></span>
-                        <span className="text-emerald-950 font-bold">Hybrid + Reranking (Telaah)</span>
+                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-600"></span>
+                        <span className="text-emerald-950 font-bold">
+                          Hybrid + Reranking (Telaah)
+                        </span>
                         <span className="px-2 py-0.5 text-[11px] rounded bg-emerald-600 text-white font-bold ml-1">
                           TERBAIK
                         </span>
@@ -355,7 +405,17 @@ export default function EvalDashboardPage() {
                         {hybridRerank ? `${(hybridRerank.avg_rouge_l * 100).toFixed(2)}%` : "-"}
                       </td>
                       <td className="py-4 px-4 text-center text-emerald-700 font-black text-base">
-                        {hybridRerank ? `${(hybridRerank.avg_citation_page_recall * 100).toFixed(2)}%` : "-"}
+                        <div>
+                          {hybridRerank
+                            ? `${(hybridRerank.avg_citation_page_recall * 100).toFixed(2)}%`
+                            : "-"}
+                        </div>
+                        {hybridRerank && (
+                          <RecallProgressBar
+                            ratio={hybridRerank.avg_citation_page_recall}
+                            barClass="bg-emerald-600"
+                          />
+                        )}
                       </td>
                       <td className="py-4 px-4 text-center text-emerald-700 font-bold">
                         {hybridRerank ? `${(hybridRerank.refusal_accuracy * 100).toFixed(0)}%` : "-"}
@@ -379,7 +439,7 @@ export default function EvalDashboardPage() {
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 {/* Faktual */}
-                <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
+                <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-slate-800">Faktual (Factual)</span>
                     <span className="px-2 py-0.5 rounded text-xs font-bold bg-blue-50 text-blue-700">
@@ -406,18 +466,21 @@ export default function EvalDashboardPage() {
                       </span>
                     </div>
                   </div>
-                  <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
-                    <div
-                      className="bg-emerald-500 h-1.5 rounded-full"
-                      style={{
-                        width: `${Math.min(100, Math.max(0, (factualCat?.avg_citation_recall ?? 0) * 100))}%`,
-                      }}
-                    ></div>
+                  <div className="space-y-1">
+                    <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
+                      <div
+                        className="bg-emerald-500 h-1.5 rounded-full"
+                        style={{
+                          width: `${Math.min(100, Math.max(0, (factualCat?.avg_citation_recall ?? 0) * 100))}%`,
+                        }}
+                      ></div>
+                    </div>
+                    <p className="text-[10px] text-slate-400">Progress Citation Recall</p>
                   </div>
                 </div>
 
                 {/* Tabel & Gambar */}
-                <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
+                <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-slate-800">Tabel &amp; Gambar</span>
                     <span className="px-2 py-0.5 rounded text-xs font-bold bg-indigo-50 text-indigo-700">
@@ -428,34 +491,43 @@ export default function EvalDashboardPage() {
                     <div className="flex justify-between text-slate-600">
                       <span>Token F1:</span>
                       <span className="font-bold text-slate-800">
-                        {tableFigureCat ? `${(tableFigureCat.avg_token_f1 * 100).toFixed(2)}%` : "-"}
+                        {tableFigureCat
+                          ? `${(tableFigureCat.avg_token_f1 * 100).toFixed(2)}%`
+                          : "-"}
                       </span>
                     </div>
                     <div className="flex justify-between text-slate-600">
                       <span>ROUGE-L:</span>
                       <span className="font-bold text-slate-800">
-                        {tableFigureCat ? `${(tableFigureCat.avg_rouge_l * 100).toFixed(2)}%` : "-"}
+                        {tableFigureCat
+                          ? `${(tableFigureCat.avg_rouge_l * 100).toFixed(2)}%`
+                          : "-"}
                       </span>
                     </div>
                     <div className="flex justify-between text-slate-600">
                       <span>Citation Recall:</span>
                       <span className="font-bold text-emerald-600">
-                        {tableFigureCat ? `${(tableFigureCat.avg_citation_recall * 100).toFixed(2)}%` : "-"}
+                        {tableFigureCat
+                          ? `${(tableFigureCat.avg_citation_recall * 100).toFixed(2)}%`
+                          : "-"}
                       </span>
                     </div>
                   </div>
-                  <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
-                    <div
-                      className="bg-emerald-500 h-1.5 rounded-full"
-                      style={{
-                        width: `${Math.min(100, Math.max(0, (tableFigureCat?.avg_citation_recall ?? 0) * 100))}%`,
-                      }}
-                    ></div>
+                  <div className="space-y-1">
+                    <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
+                      <div
+                        className="bg-emerald-500 h-1.5 rounded-full"
+                        style={{
+                          width: `${Math.min(100, Math.max(0, (tableFigureCat?.avg_citation_recall ?? 0) * 100))}%`,
+                        }}
+                      ></div>
+                    </div>
+                    <p className="text-[10px] text-slate-400">Progress Citation Recall</p>
                   </div>
                 </div>
 
                 {/* Penalaran */}
-                <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
+                <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-slate-800">Penalaran (Reasoning)</span>
                     <span className="px-2 py-0.5 rounded text-xs font-bold bg-purple-50 text-purple-700">
@@ -478,22 +550,27 @@ export default function EvalDashboardPage() {
                     <div className="flex justify-between text-slate-600">
                       <span>Citation Recall:</span>
                       <span className="font-bold text-emerald-600">
-                        {reasoningCat ? `${(reasoningCat.avg_citation_recall * 100).toFixed(2)}%` : "-"}
+                        {reasoningCat
+                          ? `${(reasoningCat.avg_citation_recall * 100).toFixed(2)}%`
+                          : "-"}
                       </span>
                     </div>
                   </div>
-                  <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
-                    <div
-                      className="bg-emerald-500 h-1.5 rounded-full"
-                      style={{
-                        width: `${Math.min(100, Math.max(0, (reasoningCat?.avg_citation_recall ?? 0) * 100))}%`,
-                      }}
-                    ></div>
+                  <div className="space-y-1">
+                    <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
+                      <div
+                        className="bg-emerald-500 h-1.5 rounded-full"
+                        style={{
+                          width: `${Math.min(100, Math.max(0, (reasoningCat?.avg_citation_recall ?? 0) * 100))}%`,
+                        }}
+                      ></div>
+                    </div>
+                    <p className="text-[10px] text-slate-400">Progress Citation Recall</p>
                   </div>
                 </div>
 
                 {/* Unanswerable */}
-                <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
+                <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-slate-800">Anti-Halusinasi</span>
                     <span className="px-2 py-0.5 rounded text-xs font-bold bg-emerald-50 text-emerald-700">
@@ -510,41 +587,49 @@ export default function EvalDashboardPage() {
                     <div className="flex justify-between text-slate-600">
                       <span>Token F1:</span>
                       <span className="font-bold text-slate-800">
-                        {unanswerableCat ? `${(unanswerableCat.avg_token_f1 * 100).toFixed(2)}%` : "-"}
+                        {unanswerableCat
+                          ? `${(unanswerableCat.avg_token_f1 * 100).toFixed(2)}%`
+                          : "-"}
                       </span>
                     </div>
                     <div className="flex justify-between text-slate-600">
                       <span>Citation Recall:</span>
                       <span className="font-bold text-emerald-600">
-                        {unanswerableCat ? `${(unanswerableCat.avg_citation_recall * 100).toFixed(2)}%` : "-"}
+                        {unanswerableCat
+                          ? `${(unanswerableCat.avg_citation_recall * 100).toFixed(2)}%`
+                          : "-"}
                       </span>
                     </div>
                   </div>
-                  <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
-                    <div
-                      className="bg-emerald-500 h-1.5 rounded-full"
-                      style={{
-                        width: `${Math.min(100, Math.max(0, (hybridRerank?.refusal_accuracy ?? 0) * 100))}%`,
-                      }}
-                    ></div>
+                  <div className="space-y-1">
+                    <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
+                      <div
+                        className="bg-indigo-600 h-1.5 rounded-full"
+                        style={{
+                          width: `${Math.min(100, Math.max(0, (hybridRerank?.refusal_accuracy ?? 0) * 100))}%`,
+                        }}
+                      ></div>
+                    </div>
+                    <p className="text-[10px] text-slate-400">Progress Refusal Accuracy</p>
                   </div>
                 </div>
               </div>
             </div>
 
             {/* Benchmark Papers Section */}
-            <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6 space-y-4">
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs p-6 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <div>
                   <h2 className="text-lg font-bold text-slate-800">
                     Dataset {totalPapers} Paper Ilmiah Benchmark
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Paper representatif dengan variasi rumus, grafik, arsitektur, dan tabel hasil eksperimen
+                    Paper representatif dengan variasi rumus, grafik, arsitektur, dan tabel hasil
+                    eksperimen
                   </p>
                 </div>
-                <span className="text-xs font-semibold px-2.5 py-1 rounded bg-slate-100 text-slate-700">
-                  Folder: eval/papers/
+                <span className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-mono">
+                  eval/papers/
                 </span>
               </div>
 
@@ -552,21 +637,24 @@ export default function EvalDashboardPage() {
                 {data.papers.map((p, idx) => (
                   <div
                     key={p.filename}
-                    className="p-4 rounded-lg border border-slate-100 bg-slate-50/50 hover:bg-slate-50 transition-colors space-y-2"
+                    className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 hover:bg-white hover:border-indigo-200 transition space-y-2"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <span className="text-xs font-bold text-indigo-600">#{idx + 1}</span>
-                      <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-200/60 text-slate-700">
-                        arXiv: {p.arxiv_id}
-                      </span>
+                      <a
+                        href={`https://arxiv.org/abs/${p.arxiv_id}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-200/70 text-slate-700 hover:bg-indigo-100 hover:text-indigo-700 transition-colors"
+                        title={`Buka arXiv:${p.arxiv_id} di tab baru`}
+                      >
+                        <span>arXiv: {p.arxiv_id}</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
                     </div>
-                    <h3 className="font-bold text-sm text-slate-900 leading-snug">
-                      {p.title}
-                    </h3>
-                    <p className="text-xs text-slate-500 line-clamp-2">
-                      {p.character}
-                    </p>
-                    <div className="pt-2 flex items-center justify-between text-xs text-slate-400 border-t border-slate-200/50">
+                    <h3 className="font-bold text-sm text-slate-900 leading-snug">{p.title}</h3>
+                    <p className="text-xs text-slate-500 line-clamp-2">{p.character}</p>
+                    <div className="pt-2 flex items-center justify-between text-xs text-slate-400 border-t border-slate-200/60">
                       <span>{p.domain.split("/")[0]}</span>
                       <span>{p.page_count} Halaman</span>
                     </div>
@@ -576,9 +664,10 @@ export default function EvalDashboardPage() {
             </div>
 
             {/* Methodology & Notes */}
-            <div className="bg-slate-100/70 rounded-xl p-5 border border-slate-200 space-y-2 text-xs text-slate-600 leading-relaxed">
-              <p className="font-bold text-slate-700 uppercase tracking-wide">
-                Catatan Metodologi & Reproduktibilitas:
+            <div className="bg-slate-100/80 rounded-2xl p-5 border border-slate-200 space-y-2 text-xs text-slate-600 leading-relaxed">
+              <p className="font-bold text-slate-700 uppercase tracking-wide flex items-center gap-1.5">
+                <Terminal className="w-3.5 h-3.5 text-indigo-600" />
+                <span>Catatan Metodologi &amp; Reproduktibilitas:</span>
               </p>
               <ul className="list-disc pl-5 space-y-1">
                 {data.extra_notes.map((note, i) => (

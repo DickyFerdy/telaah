@@ -4,16 +4,38 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import React, { useEffect, useRef, useState } from "react";
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowLeft,
+  Award,
+  BarChart3,
+  BookOpen,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Copy,
+  Cpu,
+  Database,
+  FileText,
+  History,
+  Loader2,
+  MessageSquare,
+  MessageSquarePlus,
+  RefreshCw,
+  Send,
+  Sparkles,
+  Square,
+  Target,
+  Trash2,
+  TrendingUp,
+  X,
+  Zap,
+} from "lucide-react";
+import { MessageContent } from "@/components/MessageContent";
 import { useAuth } from "@/contexts/AuthContext";
-
-const PdfViewer = dynamic(() => import("@/components/PdfViewer"), {
-  ssr: false,
-  loading: () => (
-    <div className="flex h-full items-center justify-center text-sm text-slate-500">
-      Memuat PDF viewer...
-    </div>
-  ),
-});
 import {
   Citation,
   ChatMessage,
@@ -32,6 +54,51 @@ import {
   SummaryResponse,
 } from "@/lib/api";
 
+const PdfViewer = dynamic(() => import("@/components/PdfViewer"), {
+  ssr: false,
+  loading: () => (
+    <div className="flex h-full items-center justify-center text-sm text-slate-500 gap-2">
+      <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />
+      <span>Memuat PDF viewer...</span>
+    </div>
+  ),
+});
+
+function PaperStatusPill({ status }: { status: string }) {
+  switch (status) {
+    case "ready":
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+          <span className="hidden sm:inline">Siap Tanya Jawab</span>
+          <span className="sm:hidden">Siap</span>
+        </span>
+      );
+    case "parsing":
+    case "embedding":
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200">
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-600" />
+          <span>{status === "parsing" ? "Mengekstrak..." : "Mengindeks..."}</span>
+        </span>
+      );
+    case "failed":
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200">
+          <AlertCircle className="w-3.5 h-3.5 text-rose-600" />
+          <span>Gagal</span>
+        </span>
+      );
+    default:
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200">
+          <Clock className="w-3.5 h-3.5 text-amber-600" />
+          <span>Menunggu</span>
+        </span>
+      );
+  }
+}
+
 function PaperWorkspaceContent() {
   const params = useParams();
   const paperId = params.id as string;
@@ -42,7 +109,8 @@ function PaperWorkspaceContent() {
   const [isLoadingPaper, setIsLoadingPaper] = useState(true);
   const [paperError, setPaperError] = useState<string | null>(null);
 
-  // Tab state (Chat vs Summary)
+  // Mobile switcher (PDF vs Assistant) + Right panel tab (Chat vs Summary)
+  const [mobilePanel, setMobilePanel] = useState<"pdf" | "assistant">("assistant");
   const [activeTab, setActiveTab] = useState<"chat" | "summary">("chat");
 
   // Summary & Chat error state
@@ -59,8 +127,7 @@ function PaperWorkspaceContent() {
     y: number;
   } | null>(null);
   const [isExplainingTerm, setIsExplainingTerm] = useState(false);
-  const [explainedData, setExplainedData] =
-    useState<ExplainTermResponse | null>(null);
+  const [explainedData, setExplainedData] = useState<ExplainTermResponse | null>(null);
   const [showExplainModal, setShowExplainModal] = useState(false);
 
   // Chat state
@@ -69,6 +136,7 @@ function PaperWorkspaceContent() {
   const [isStreaming, setIsStreaming] = useState(false);
   const [selectedCitation, setSelectedCitation] = useState<Citation | null>(null);
   const [expandedContexts, setExpandedContexts] = useState<Record<string, boolean>>({});
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
 
   // Conversations history state
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
@@ -79,6 +147,7 @@ function PaperWorkspaceContent() {
   const abortControllerRef = useRef<AbortController | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const historyDropdownRef = useRef<HTMLDivElement>(null);
   const msgCounterRef = useRef(0);
 
   // Auto-scroll to bottom of messages
@@ -89,6 +158,49 @@ function PaperWorkspaceContent() {
   useEffect(() => {
     scrollToBottom();
   }, [messages, isStreaming]);
+
+  // Close History dropdown & Explain modal on Esc or outside click
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setShowHistoryDropdown(false);
+        setShowExplainModal(false);
+      }
+    };
+    const handleMouseDown = (e: MouseEvent) => {
+      if (
+        historyDropdownRef.current &&
+        !historyDropdownRef.current.contains(e.target as Node)
+      ) {
+        setShowHistoryDropdown(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("mousedown", handleMouseDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("mousedown", handleMouseDown);
+    };
+  }, []);
+
+  // Select citation + switch to PDF panel on small screens
+  const handleSelectCitation = (citation: Citation) => {
+    setSelectedCitation(citation);
+    setMobilePanel("pdf");
+  };
+
+  // Copy assistant response
+  const handleCopyMessage = async (msgId: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedMsgId(msgId);
+      setTimeout(() => {
+        setCopiedMsgId((prev) => (prev === msgId ? null : prev));
+      }, 2000);
+    } catch {
+      // Clipboard API unavailable
+    }
+  };
 
   // Load conversations list
   const refreshConversations = async () => {
@@ -193,8 +305,7 @@ function PaperWorkspaceContent() {
           try {
             const range = selection.getRangeAt(0);
             const rect = range.getBoundingClientRect();
-            const nodeText =
-              range.commonAncestorContainer.textContent || text;
+            const nodeText = range.commonAncestorContainer.textContent || text;
 
             setSelectedTerm(text);
             setTermContext(nodeText.slice(0, 500));
@@ -227,8 +338,7 @@ function PaperWorkspaceContent() {
       const res = await explainPaperTerm(paperId, selectedTerm, termContext);
       setExplainedData(res);
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : "Gagal menjelaskan istilah";
+      const msg = err instanceof Error ? err.message : "Gagal menjelaskan istilah";
       setExplainedData({
         term: selectedTerm,
         explanation: `Terjadi kendala saat menjelaskan istilah: ${msg}`,
@@ -267,10 +377,7 @@ function PaperWorkspaceContent() {
     }
   };
 
-  const handleDeleteConversation = async (
-    e: React.MouseEvent,
-    convId: string
-  ) => {
+  const handleDeleteConversation = async (e: React.MouseEvent, convId: string) => {
     e.stopPropagation();
     try {
       await deleteConversation(paperId, convId);
@@ -303,7 +410,6 @@ function PaperWorkspaceContent() {
     const userMessageId = `user-${msgCounterRef.current}`;
     const assistantMessageId = `asst-${msgCounterRef.current}`;
 
-    // Append user message
     const newMessages: ChatMessage[] = [
       ...messages,
       {
@@ -332,18 +438,14 @@ function PaperWorkspaceContent() {
           onContext: (chunks) => {
             setMessages((prev) =>
               prev.map((m) =>
-                m.id === assistantMessageId
-                  ? { ...m, context_chunks: chunks }
-                  : m
+                m.id === assistantMessageId ? { ...m, context_chunks: chunks } : m
               )
             );
           },
           onDelta: (token) => {
             setMessages((prev) =>
               prev.map((m) =>
-                m.id === assistantMessageId
-                  ? { ...m, content: m.content + token }
-                  : m
+                m.id === assistantMessageId ? { ...m, content: m.content + token } : m
               )
             );
           },
@@ -421,70 +523,14 @@ function PaperWorkspaceContent() {
     }));
   };
 
-  // Helper render sitasi bernomor interaktif di teks [1], [2], dst.
-  const renderMessageContentWithCitations = (
-    text: string,
-    citations?: Citation[]
-  ) => {
-    if (!citations || citations.length === 0) {
-      return <span className="whitespace-pre-wrap">{text}</span>;
-    }
-
-    // Split teks pada pola [n] atau [n, m]
-    const parts = text.split(/(\[[0-9,\s\-]+\])/g);
-
-    return (
-      <span className="whitespace-pre-wrap leading-relaxed">
-        {parts.map((part, i) => {
-          const match = part.match(/^\[([0-9,\s\-]+)\]$/);
-          if (match) {
-            const rawNums = match[1].split(/[\s,]+/);
-            return (
-              <span key={i} className="inline-flex items-center gap-0.5 mx-0.5">
-                {rawNums.map((nStr, idx) => {
-                  const num = parseInt(nStr.trim(), 10);
-                  if (isNaN(num)) return null;
-
-                  const cit = citations.find((c) => c.citation_number === num);
-                  const isVerified = cit?.verified ?? false;
-
-                  return (
-                    <button
-                      key={idx}
-                      onClick={() => cit && setSelectedCitation(cit)}
-                      title={
-                        cit
-                          ? `Sitasi [${num}]: Bagian ${cit.section || "Umum"} (hlm. ${cit.page_start || "-"})`
-                          : `Sitasi [${num}]`
-                      }
-                      className={`inline-flex items-center justify-center px-1.5 py-0.5 text-[11px] font-bold rounded transition ${
-                        isVerified
-                          ? "bg-blue-100 text-blue-700 hover:bg-blue-200 border border-blue-300"
-                          : "bg-amber-100 text-amber-700 hover:bg-amber-200 border border-amber-300"
-                      }`}
-                    >
-                      [{num}]
-                    </button>
-                  );
-                })}
-              </span>
-            );
-          }
-          return <span key={i}>{part}</span>;
-        })}
-      </span>
-    );
-  };
-
   if (isLoadingPaper || authLoading) {
     return (
       <div className="flex h-screen items-center justify-center bg-slate-50">
         <div className="flex flex-col items-center gap-3">
-          <svg className="animate-spin h-8 w-8 text-blue-600" viewBox="0 0 24 24" fill="none">
-            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
-          </svg>
-          <span className="text-sm font-medium text-slate-600">Memuat ruang kerja paper...</span>
+          <Loader2 className="animate-spin h-8 w-8 text-indigo-600" />
+          <span className="text-sm font-medium text-slate-600">
+            Memuat ruang kerja paper...
+          </span>
         </div>
       </div>
     );
@@ -493,14 +539,16 @@ function PaperWorkspaceContent() {
   if (paperError || !paper) {
     return (
       <div className="flex h-screen flex-col items-center justify-center bg-slate-50 p-6 text-center">
-        <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center font-bold mb-3">
-          !
+        <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mb-3">
+          <AlertCircle className="w-6 h-6" />
         </div>
         <h2 className="text-lg font-bold text-slate-900 mb-1">Paper Tidak Ditemukan</h2>
-        <p className="text-sm text-slate-500 mb-5 max-w-md">{paperError || "Paper ini tidak ada atau Anda tidak memiliki akses."}</p>
+        <p className="text-sm text-slate-500 mb-5 max-w-md">
+          {paperError || "Paper ini tidak ada atau Anda tidak memiliki akses."}
+        </p>
         <Link
           href="/papers"
-          className="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 transition"
+          className="px-4 py-2 bg-indigo-600 text-white text-sm font-semibold rounded-xl hover:bg-indigo-700 transition"
         >
           Kembali ke Daftar Paper
         </Link>
@@ -511,23 +559,27 @@ function PaperWorkspaceContent() {
   return (
     <div className="flex flex-col h-screen bg-slate-100 overflow-hidden text-slate-900">
       {/* Navbar Atas */}
-      <header className="h-14 border-b border-slate-200 bg-white px-4 flex items-center justify-between shrink-0 shadow-sm z-10">
-        <div className="flex items-center gap-3 min-w-0">
+      <header className="h-14 border-b border-slate-200 bg-white px-3 sm:px-4 flex items-center justify-between shrink-0 shadow-2xs z-10 gap-3">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
           <Link
             href="/papers"
-            className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition"
+            className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-slate-100 rounded-lg transition shrink-0"
             title="Kembali ke Daftar Paper"
+            aria-label="Kembali ke Daftar Paper"
           >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-            </svg>
+            <ArrowLeft className="w-5 h-5" />
           </Link>
           <div className="min-w-0">
-            <h1 className="text-sm font-bold text-slate-900 truncate max-w-xl" title={paper.title || paper.source_ref || "Paper"}>
+            <h1
+              className="text-sm font-bold text-slate-900 truncate max-w-xs sm:max-w-lg lg:max-w-xl"
+              title={paper.title || paper.source_ref || "Paper"}
+            >
               {paper.title || paper.source_ref || "Dokumen Ilmiah"}
             </h1>
             <div className="flex items-center gap-2 text-xs text-slate-500">
-              <span>{paper.source_type === "arxiv" ? `arXiv: ${paper.source_ref}` : "PDF Upload"}</span>
+              <span>
+                {paper.source_type === "arxiv" ? `arXiv: ${paper.source_ref}` : "PDF Upload"}
+              </span>
               {paper.page_count && (
                 <>
                   <span>&bull;</span>
@@ -538,26 +590,60 @@ function PaperWorkspaceContent() {
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <Link
             href="/eval"
-            className="text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1 rounded-full border border-indigo-200 transition-colors flex items-center gap-1 shadow-2xs"
+            className="text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1 rounded-full border border-indigo-200 transition-colors flex items-center gap-1.5"
             title="Lihat Laporan Evaluasi Ilmiah"
           >
-            <span>📊</span>
-            <span>Evaluasi</span>
+            <BarChart3 className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Evaluasi</span>
           </Link>
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-            Siap Tanya Jawab
-          </span>
+          <PaperStatusPill status={paper.status} />
         </div>
       </header>
 
-      {/* Main Split Layout: Kiri PDF Viewer, Kanan Chat Interface */}
+      {/* Switcher Panel Mobile/Tablet (< md) */}
+      <div className="md:hidden bg-white border-b border-slate-200 px-3 py-2 grid grid-cols-2 gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={() => setMobilePanel("pdf")}
+          className={`inline-flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+            mobilePanel === "pdf"
+              ? "bg-indigo-600 text-white shadow-2xs"
+              : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+          }`}
+        >
+          <BookOpen className="w-3.5 h-3.5" />
+          <span>Dokumen PDF</span>
+          {selectedCitation && (
+            <span className="px-1.5 py-0.2 rounded-full bg-amber-400 text-slate-900 text-[10px] font-bold">
+              [{selectedCitation.citation_number}]
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobilePanel("assistant")}
+          className={`inline-flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+            mobilePanel === "assistant"
+              ? "bg-indigo-600 text-white shadow-2xs"
+              : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+          }`}
+        >
+          <MessageSquare className="w-3.5 h-3.5" />
+          <span>Asisten &amp; Ringkasan</span>
+        </button>
+      </div>
+
+      {/* Main Split Layout: Kiri PDF Viewer, Kanan Chat/Summary Interface */}
       <main className="flex flex-1 min-h-0 overflow-hidden">
         {/* Panel Kiri: PDF Viewer Interaktif dengan Sitasi */}
-        <section className="hidden md:flex flex-1 flex-col border-r border-slate-200 bg-slate-200/50 relative overflow-hidden">
+        <section
+          className={`${
+            mobilePanel === "pdf" ? "flex w-full" : "hidden"
+          } md:flex flex-1 flex-col border-r border-slate-200 bg-slate-200/50 relative overflow-hidden`}
+        >
           <PdfViewer
             paperId={paperId}
             selectedCitation={selectedCitation}
@@ -565,61 +651,41 @@ function PaperWorkspaceContent() {
           />
         </section>
 
-        {/* Panel Kanan: Chat Interface dengan Streaming */}
-        <section className="flex flex-col w-full md:w-[480px] lg:w-[540px] xl:w-[600px] bg-white border-l border-slate-200 shrink-0">
+        {/* Panel Kanan: Chat & Summary Interface */}
+        <section
+          className={`${
+            mobilePanel === "assistant" ? "flex w-full" : "hidden"
+          } md:flex flex-col md:w-[460px] lg:w-[540px] xl:w-[600px] bg-white border-l border-slate-200 shrink-0 min-h-0`}
+        >
           {/* Header Tab Switcher */}
-          <div className="h-11 border-b border-slate-200 px-3 flex items-center justify-between bg-slate-50 shrink-0 relative">
+          <div className="h-12 border-b border-slate-200 px-3 flex items-center justify-between bg-slate-50 shrink-0 relative">
             <div className="flex items-center gap-1 bg-slate-200/70 p-0.5 rounded-lg">
               <button
                 type="button"
                 onClick={() => setActiveTab("chat")}
-                className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md transition ${
+                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition cursor-pointer ${
                   activeTab === "chat"
-                    ? "bg-white text-slate-900 shadow-xs"
+                    ? "bg-white text-slate-900 shadow-2xs"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
-                <svg
-                  className="w-3.5 h-3.5"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth="2"
-                    d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"
-                  />
-                </svg>
+                <MessageSquare className="w-3.5 h-3.5" />
                 <span>Tanya Jawab</span>
                 {isStreaming && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-blue-600 animate-pulse"></span>
+                  <span className="w-1.5 h-1.5 rounded-full bg-indigo-600 animate-pulse"></span>
                 )}
               </button>
 
               <button
                 type="button"
                 onClick={() => setActiveTab("summary")}
-                className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md transition ${
+                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition cursor-pointer ${
                   activeTab === "summary"
-                    ? "bg-white text-slate-900 shadow-xs"
+                    ? "bg-white text-slate-900 shadow-2xs"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
-                <svg
-                  className="w-3.5 h-3.5"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth="2"
-                    d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-                  />
-                </svg>
+                <FileText className="w-3.5 h-3.5" />
                 <span>Ringkasan</span>
                 {summary && (
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
@@ -631,30 +697,18 @@ function PaperWorkspaceContent() {
             {activeTab === "chat" ? (
               <div className="flex items-center gap-1.5">
                 {/* Tombol Riwayat Percakapan (Dropdown) */}
-                <div className="relative">
+                <div className="relative" ref={historyDropdownRef}>
                   <button
                     type="button"
                     onClick={() => setShowHistoryDropdown((prev) => !prev)}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md border transition ${
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition cursor-pointer ${
                       showHistoryDropdown
                         ? "bg-slate-200 border-slate-300 text-slate-900"
                         : "bg-white border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
                     }`}
                     title="Riwayat Percakapan"
                   >
-                    <svg
-                      className="w-3.5 h-3.5 text-slate-500"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth="2"
-                        d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
-                      />
-                    </svg>
+                    <History className="w-3.5 h-3.5 text-slate-500" />
                     <span>Riwayat</span>
                     {conversations.length > 0 && (
                       <span className="px-1.5 py-0.2 text-[10px] font-semibold bg-slate-100 text-slate-600 rounded-full border border-slate-200">
@@ -665,16 +719,18 @@ function PaperWorkspaceContent() {
 
                   {/* Dropdown Menu Riwayat */}
                   {showHistoryDropdown && (
-                    <div className="absolute right-0 mt-1 w-72 bg-white rounded-lg shadow-lg border border-slate-200 py-1 z-30 max-h-80 overflow-y-auto">
-                      <div className="px-3 py-1.5 border-b border-slate-100 flex items-center justify-between">
+                    <div className="absolute right-0 mt-1.5 w-72 bg-white rounded-xl shadow-lg border border-slate-200 py-1 z-30 max-h-80 overflow-y-auto">
+                      <div className="px-3 py-2 border-b border-slate-100 flex items-center justify-between">
                         <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                           Sesi Diskusi ({conversations.length})
                         </span>
                         <button
+                          type="button"
                           onClick={() => setShowHistoryDropdown(false)}
-                          className="text-slate-400 hover:text-slate-600 text-xs"
+                          className="text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
+                          aria-label="Tutup riwayat"
                         >
-                          ✕
+                          <X className="w-3.5 h-3.5" />
                         </button>
                       </div>
 
@@ -691,9 +747,9 @@ function PaperWorkspaceContent() {
                           <div
                             key={conv.id}
                             onClick={() => handleSelectConversation(conv.id)}
-                            className={`w-full text-left px-3 py-2 text-xs hover:bg-slate-50 flex items-start justify-between gap-2 border-b border-slate-50 cursor-pointer ${
+                            className={`w-full text-left px-3 py-2.5 text-xs hover:bg-slate-50 flex items-start justify-between gap-2 border-b border-slate-50 cursor-pointer ${
                               conv.id === currentConversationId
-                                ? "bg-blue-50/70 border-l-2 border-l-blue-600"
+                                ? "bg-indigo-50/70 border-l-2 border-l-indigo-600"
                                 : ""
                             }`}
                           >
@@ -705,35 +761,21 @@ function PaperWorkspaceContent() {
                                 <span>{conv.message_count} pesan</span>
                                 <span>&bull;</span>
                                 <span>
-                                  {new Date(conv.created_at).toLocaleDateString(
-                                    "id-ID",
-                                    {
-                                      month: "short",
-                                      day: "numeric",
-                                    }
-                                  )}
+                                  {new Date(conv.created_at).toLocaleDateString("id-ID", {
+                                    month: "short",
+                                    day: "numeric",
+                                  })}
                                 </span>
                               </div>
                             </div>
                             <button
                               type="button"
                               onClick={(e) => handleDeleteConversation(e, conv.id)}
-                              className="p-1 text-slate-300 hover:text-rose-500 rounded transition"
+                              className="p-1 text-slate-300 hover:text-rose-500 rounded transition cursor-pointer"
                               title="Hapus sesi ini"
+                              aria-label="Hapus sesi ini"
                             >
-                              <svg
-                                className="w-3.5 h-3.5"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24"
-                              >
-                                <path
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  strokeWidth="2"
-                                  d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                                />
-                              </svg>
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         ))
@@ -746,22 +788,10 @@ function PaperWorkspaceContent() {
                 <button
                   type="button"
                   onClick={handleNewConversation}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md bg-blue-600 text-white hover:bg-blue-700 transition shadow-sm"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 transition shadow-2xs cursor-pointer"
                   title="Mulai Percakapan Baru"
                 >
-                  <svg
-                    className="w-3.5 h-3.5"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth="2"
-                      d="M12 4v16m8-8H4"
-                    />
-                  </svg>
+                  <MessageSquarePlus className="w-3.5 h-3.5" />
                   <span>Baru</span>
                 </button>
               </div>
@@ -772,24 +802,14 @@ function PaperWorkspaceContent() {
                     type="button"
                     onClick={() => handleGenerateSummary(true)}
                     disabled={isGeneratingSummary}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition shadow-xs disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition shadow-2xs disabled:opacity-50 cursor-pointer"
                     title="Buat Ulang Ringkasan"
                   >
-                    <svg
+                    <RefreshCw
                       className={`w-3.5 h-3.5 text-slate-500 ${
                         isGeneratingSummary ? "animate-spin" : ""
                       }`}
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth="2"
-                        d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                      />
-                    </svg>
+                    />
                     <span>{isGeneratingSummary ? "Memproses..." : "Buat Ulang"}</span>
                   </button>
                 )}
@@ -801,87 +821,52 @@ function PaperWorkspaceContent() {
           {activeTab === "summary" ? (
             <div className="flex-1 p-5 overflow-y-auto space-y-4 bg-slate-50/50">
               {summaryError && (
-                <div className="p-3 text-xs bg-rose-50 border border-rose-200 text-rose-700 rounded-lg flex items-center justify-between">
-                  <span>⚠️ {summaryError}</span>
+                <div className="p-3 text-xs sm:text-sm bg-rose-50 border border-rose-200 text-rose-700 rounded-xl flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{summaryError}</span>
+                  </div>
                   <button
+                    type="button"
                     onClick={() => setSummaryError(null)}
-                    className="text-rose-400 hover:text-rose-600 text-sm font-bold ml-2"
+                    className="text-rose-400 hover:text-rose-600 p-0.5 cursor-pointer"
+                    aria-label="Tutup error ringkasan"
                   >
-                    ✕
+                    <X className="w-4 h-4" />
                   </button>
                 </div>
               )}
 
               {isGeneratingSummary && !summary ? (
                 <div className="h-full flex flex-col items-center justify-center text-center p-8 text-slate-500">
-                  <svg
-                    className="animate-spin h-8 w-8 text-blue-600 mb-3"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                  >
-                    <circle
-                      className="opacity-25"
-                      cx="12"
-                      cy="12"
-                      r="10"
-                      stroke="currentColor"
-                      strokeWidth="4"
-                    ></circle>
-                    <path
-                      className="opacity-75"
-                      fill="currentColor"
-                      d="M4 12a8 8 0 018-8v8H4z"
-                    ></path>
-                  </svg>
+                  <Loader2 className="animate-spin h-8 w-8 text-indigo-600 mb-3" />
                   <h4 className="text-sm font-semibold text-slate-800 mb-1">
                     Sedang Mengekstrak Ringkasan Terstruktur...
                   </h4>
                   <p className="text-xs text-slate-500 max-w-xs">
-                    Menganalisis metodologi, data eksperimen, hasil utama, dan batasan paper secara otomatis.
+                    Menganalisis metodologi, data eksperimen, hasil utama, dan batasan paper secara
+                    otomatis.
                   </p>
                 </div>
               ) : !summary ? (
                 <div className="h-full flex flex-col items-center justify-center text-center p-8 text-slate-500">
-                  <div className="w-14 h-14 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mb-3 shadow-inner">
-                    <svg
-                      className="w-7 h-7"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth="2"
-                        d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-                      />
-                    </svg>
+                  <div className="w-14 h-14 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mb-3 shadow-inner">
+                    <FileText className="w-7 h-7" />
                   </div>
                   <h4 className="text-base font-bold text-slate-800 mb-1">
                     Ringkasan Belum Dibuat
                   </h4>
-                  <p className="text-xs text-slate-500 max-w-sm mb-6 leading-relaxed">
-                    Dapatkan gambaran menyeluruh paper ini dalam hitungan detik: pertanyaan riset, arsitektur metode, dataset, hasil pengujian, dan keterbatasannya.
+                  <p className="text-xs sm:text-sm text-slate-500 max-w-sm mb-6 leading-relaxed">
+                    Dapatkan gambaran menyeluruh paper ini dalam hitungan detik: pertanyaan riset,
+                    arsitektur metode, dataset, hasil pengujian, dan keterbatasannya.
                   </p>
                   <button
                     type="button"
                     onClick={() => handleGenerateSummary(false)}
                     disabled={isGeneratingSummary}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg shadow-sm hover:shadow transition disabled:opacity-50"
+                    className="inline-flex items-center gap-2 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold rounded-xl shadow-xs transition disabled:opacity-50 cursor-pointer"
                   >
-                    <svg
-                      className="w-4 h-4"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth="2"
-                        d="M13 10V3L4 14h7v7l9-11h-7z"
-                      />
-                    </svg>
+                    <Zap className="w-4 h-4" />
                     <span>Ekstrak Ringkasan Sekarang</span>
                   </button>
                 </div>
@@ -889,13 +874,12 @@ function PaperWorkspaceContent() {
                 <div className="space-y-4 pb-6">
                   {/* Banner TL;DR */}
                   {summary.content.tldr && (
-                    <div className="p-4 rounded-xl bg-gradient-to-br from-blue-500/10 via-indigo-500/5 to-slate-50 border border-blue-200/80 shadow-xs">
-                      <div className="flex items-center gap-2 mb-1.5">
-                        <span className="text-xs font-bold text-blue-700 uppercase tracking-wider flex items-center gap-1.5">
-                          <span>⚡</span> Intisari Paper (TL;DR)
-                        </span>
+                    <div className="p-4 rounded-xl bg-gradient-to-br from-indigo-500/10 via-indigo-50/60 to-white border border-indigo-200/80 shadow-2xs">
+                      <div className="flex items-center gap-1.5 mb-1.5 text-xs font-bold text-indigo-700 uppercase tracking-wider">
+                        <Zap className="w-3.5 h-3.5" />
+                        <span>Intisari Paper (TL;DR)</span>
                       </div>
-                      <p className="text-xs font-medium text-slate-800 leading-relaxed">
+                      <p className="text-sm font-medium text-slate-800 leading-relaxed">
                         {summary.content.tldr}
                       </p>
                     </div>
@@ -903,68 +887,62 @@ function PaperWorkspaceContent() {
 
                   {/* 6 Kartu Aspek Ilmiah Terstruktur */}
                   <div className="space-y-3">
-                    {/* 1. Pertanyaan Penelitian */}
-                    <div className="p-3.5 rounded-xl bg-white border border-slate-200 shadow-2xs hover:border-slate-300 transition">
-                      <div className="flex items-center gap-2 mb-1 text-slate-800 font-semibold text-xs">
-                        <span className="text-sm">🎯</span>
+                    <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-2xs hover:border-slate-300 transition">
+                      <div className="flex items-center gap-2 mb-1.5 text-slate-900 font-semibold text-xs sm:text-sm">
+                        <Target className="w-4 h-4 text-indigo-600" />
                         <span>Pertanyaan Penelitian</span>
                       </div>
-                      <p className="text-xs text-slate-600 leading-relaxed">
+                      <p className="text-sm text-slate-600 leading-relaxed">
                         {summary.content.research_question}
                       </p>
                     </div>
 
-                    {/* 2. Metodologi */}
-                    <div className="p-3.5 rounded-xl bg-white border border-slate-200 shadow-2xs hover:border-slate-300 transition">
-                      <div className="flex items-center gap-2 mb-1 text-slate-800 font-semibold text-xs">
-                        <span className="text-sm">⚙️</span>
-                        <span>Metodologi & Arsitektur</span>
+                    <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-2xs hover:border-slate-300 transition">
+                      <div className="flex items-center gap-2 mb-1.5 text-slate-900 font-semibold text-xs sm:text-sm">
+                        <Cpu className="w-4 h-4 text-indigo-600" />
+                        <span>Metodologi &amp; Arsitektur</span>
                       </div>
-                      <p className="text-xs text-slate-600 leading-relaxed">
+                      <p className="text-sm text-slate-600 leading-relaxed">
                         {summary.content.method}
                       </p>
                     </div>
 
-                    {/* 3. Dataset */}
-                    <div className="p-3.5 rounded-xl bg-white border border-slate-200 shadow-2xs hover:border-slate-300 transition">
-                      <div className="flex items-center gap-2 mb-1 text-slate-800 font-semibold text-xs">
-                        <span className="text-sm">📊</span>
-                        <span>Dataset & Sampel Data</span>
+                    <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-2xs hover:border-slate-300 transition">
+                      <div className="flex items-center gap-2 mb-1.5 text-slate-900 font-semibold text-xs sm:text-sm">
+                        <Database className="w-4 h-4 text-indigo-600" />
+                        <span>Dataset &amp; Sampel Data</span>
                       </div>
-                      <p className="text-xs text-slate-600 leading-relaxed">
+                      <p className="text-sm text-slate-600 leading-relaxed">
                         {summary.content.dataset}
                       </p>
                     </div>
 
-                    {/* 4. Metrik Evaluasi */}
-                    <div className="p-3.5 rounded-xl bg-white border border-slate-200 shadow-2xs hover:border-slate-300 transition">
-                      <div className="flex items-center gap-2 mb-1 text-slate-800 font-semibold text-xs">
-                        <span className="text-sm">📈</span>
+                    <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-2xs hover:border-slate-300 transition">
+                      <div className="flex items-center gap-2 mb-1.5 text-slate-900 font-semibold text-xs sm:text-sm">
+                        <TrendingUp className="w-4 h-4 text-indigo-600" />
                         <span>Metrik Evaluasi</span>
                       </div>
-                      <p className="text-xs text-slate-600 leading-relaxed">
+                      <p className="text-sm text-slate-600 leading-relaxed">
                         {summary.content.metrics}
                       </p>
                     </div>
 
-                    {/* 5. Hasil Utama */}
-                    <div className="p-3.5 rounded-xl bg-white border border-slate-200 shadow-2xs hover:border-slate-300 transition">
-                      <div className="flex items-center gap-2 mb-1 text-slate-800 font-semibold text-xs">
-                        <span className="text-sm">🏆</span>
-                        <span>Hasil Utama & Temuan</span>
+                    <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-2xs hover:border-slate-300 transition">
+                      <div className="flex items-center gap-2 mb-1.5 text-slate-900 font-semibold text-xs sm:text-sm">
+                        <Award className="w-4 h-4 text-emerald-600" />
+                        <span>Hasil Utama &amp; Temuan</span>
                       </div>
-                      <p className="text-xs text-slate-600 leading-relaxed">
+                      <p className="text-sm text-slate-600 leading-relaxed">
                         {summary.content.results}
                       </p>
                     </div>
 
-                    {/* 6. Keterbatasan */}
-                    <div className="p-3.5 rounded-xl bg-white border border-slate-200 shadow-2xs hover:border-slate-300 transition">
-                      <div className="flex items-center gap-2 mb-1 text-slate-800 font-semibold text-xs">
-                        <span className="text-sm">⚠️</span>
-                        <span>Keterbatasan & Batasan Studi</span>
+                    <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-2xs hover:border-slate-300 transition">
+                      <div className="flex items-center gap-2 mb-1.5 text-slate-900 font-semibold text-xs sm:text-sm">
+                        <AlertTriangle className="w-4 h-4 text-amber-600" />
+                        <span>Keterbatasan &amp; Batasan Studi</span>
                       </div>
-                      <p className="text-xs text-slate-600 leading-relaxed">
+                      <p className="text-sm text-slate-600 leading-relaxed">
                         {summary.content.limitations}
                       </p>
                     </div>
@@ -975,7 +953,7 @@ function PaperWorkspaceContent() {
                     <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-2">
                       Lanjutkan Diskusi di Tanya Jawab:
                     </div>
-                    <div className="grid grid-cols-1 gap-1.5">
+                    <div className="grid grid-cols-1 gap-2">
                       <button
                         type="button"
                         onClick={() => {
@@ -984,9 +962,12 @@ function PaperWorkspaceContent() {
                             "Bisa jelaskan lebih detail tentang metodologi yang digunakan di paper ini?"
                           );
                         }}
-                        className="text-left p-2.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-700 hover:bg-blue-50 hover:border-blue-200 hover:text-blue-700 transition"
+                        className="flex items-center gap-2 text-left p-2.5 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm text-slate-700 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700 transition cursor-pointer"
                       >
-                        💬 &ldquo;Bisa jelaskan lebih detail tentang metodologi di paper ini?&rdquo;
+                        <MessageSquare className="w-4 h-4 shrink-0 text-indigo-500" />
+                        <span>
+                          Bisa jelaskan lebih detail tentang metodologi di paper ini?
+                        </span>
                       </button>
                       <button
                         type="button"
@@ -996,9 +977,12 @@ function PaperWorkspaceContent() {
                             "Bagaimana analisis perbandingan hasil eksperimen paper ini dengan model lain?"
                           );
                         }}
-                        className="text-left p-2.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-700 hover:bg-blue-50 hover:border-blue-200 hover:text-blue-700 transition"
+                        className="flex items-center gap-2 text-left p-2.5 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm text-slate-700 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700 transition cursor-pointer"
                       >
-                        💬 &ldquo;Bagaimana analisis perbandingan hasil eksperimen dengan model lain?&rdquo;
+                        <MessageSquare className="w-4 h-4 shrink-0 text-indigo-500" />
+                        <span>
+                          Bagaimana analisis perbandingan hasil eksperimen dengan model lain?
+                        </span>
                       </button>
                     </div>
                   </div>
@@ -1009,207 +993,272 @@ function PaperWorkspaceContent() {
             <>
               {/* Area Pesan Chat */}
               <div className="flex-1 p-4 overflow-y-auto space-y-4">
-            {messages.length === 0 ? (
-              <div className="h-full flex flex-col items-center justify-center text-center p-6 text-slate-400">
-                <div className="w-12 h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center mb-3">
-                  <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
-                  </svg>
-                </div>
-                <h4 className="text-sm font-semibold text-slate-700 mb-1">
-                  Mulai Bertanya tentang Paper Ini
-                </h4>
-                <p className="text-xs text-slate-500 max-w-xs mb-6">
-                  Ajukan pertanyaan apapun seputar metodologi, data, temuan, atau batasan penelitian pada dokumen ini.
-                </p>
+                {messages.length === 0 ? (
+                  <div className="h-full flex flex-col items-center justify-center text-center p-6 text-slate-400">
+                    <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mb-3">
+                      <MessageSquare className="w-6 h-6" />
+                    </div>
+                    <h4 className="text-sm sm:text-base font-semibold text-slate-800 mb-1">
+                      Mulai Bertanya tentang Paper Ini
+                    </h4>
+                    <p className="text-xs sm:text-sm text-slate-500 max-w-sm mb-6">
+                      Ajukan pertanyaan apa pun seputar metodologi, data, temuan, atau batasan
+                      penelitian pada dokumen ini.
+                    </p>
 
-                {/* Pertanyaan cepat yang disarankan */}
-                <div className="w-full space-y-2">
-                  <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider text-left">
-                    Saran Pertanyaan:
-                  </div>
-                  {[
-                    "Apa tujuan dan pertanyaan penelitian utama paper ini?",
-                    "Metode dan arsitektur apa yang digunakan?",
-                    "Bagaimana hasil eksperimen utama dan kesimpulannya?",
-                  ].map((suggested, sIdx) => (
-                    <button
-                      key={sIdx}
-                      onClick={() => handleSendMessage(suggested)}
-                      className="w-full text-left p-2.5 rounded-lg border border-slate-200 text-xs text-slate-700 hover:bg-blue-50 hover:border-blue-200 hover:text-blue-700 transition"
-                    >
-                      &ldquo;{suggested}&rdquo;
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              messages.map((msg) => (
-                <div
-                  key={msg.id}
-                  className={`flex flex-col ${
-                    msg.role === "user" ? "items-end" : "items-start"
-                  }`}
-                >
-                  <div className="text-[10px] font-semibold text-slate-400 mb-1 px-1">
-                    {msg.role === "user" ? "Anda" : "Telaah Asisten"}
-                  </div>
-
-                  {/* Bubble Pesan */}
-                  <div
-                    className={`max-w-[92%] rounded-2xl px-4 py-3 text-xs leading-relaxed shadow-sm ${
-                      msg.role === "user"
-                        ? "bg-blue-600 text-white rounded-tr-none"
-                        : msg.isError
-                          ? "bg-rose-50 text-rose-800 border border-rose-200 rounded-tl-none"
-                          : "bg-slate-50 text-slate-800 border border-slate-200 rounded-tl-none"
-                    }`}
-                  >
-                    {/* Indikator Error API */}
-                    {msg.isError && (
-                      <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold text-rose-700">
-                        <span>⚠️ Gagal Memproses Permintaan</span>
+                    {/* Pertanyaan cepat yang disarankan */}
+                    <div className="w-full space-y-2 max-w-md">
+                      <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider text-left">
+                        Saran Pertanyaan:
                       </div>
-                    )}
-
-                    {/* Indikator "Tidak Ditemukan di Paper" */}
-                    {msg.not_found && (
-                      <div className="mb-2.5 flex items-center gap-2 p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px]">
-                        <span className="font-bold">⚠️ Informasi Tidak Ditemukan</span>
-                        <span className="text-[10px] text-amber-700">
-                          (Model menolak berspekulasi di luar dokumen)
-                        </span>
-                      </div>
-                    )}
-
-                    {/* Konten Teks Jawaban dengan Sitasi Bernomor */}
-                    {msg.role === "assistant" ? (
-                      renderMessageContentWithCitations(msg.content, msg.citations)
-                    ) : (
-                      <p className="whitespace-pre-wrap">{msg.content}</p>
-                    )}
-
-                    {/* Animasi Cursor Mengetik Saat Sedang Streaming */}
-                    {isStreaming &&
-                      msg.role === "assistant" &&
-                      msg.id === messages[messages.length - 1]?.id && (
-                        <span className="inline-block w-1.5 h-3.5 bg-blue-600 animate-pulse ml-1 align-middle"></span>
-                      )}
-
-                    {/* Accordion Konteks yang Digunakan */}
-                    {msg.context_chunks && msg.context_chunks.length > 0 && (
-                      <div className="mt-3 pt-2.5 border-t border-slate-200/80">
+                      {[
+                        "Apa tujuan dan pertanyaan penelitian utama paper ini?",
+                        "Metode dan arsitektur apa yang digunakan?",
+                        "Bagaimana hasil eksperimen utama dan kesimpulannya?",
+                      ].map((suggested, sIdx) => (
                         <button
-                          onClick={() => toggleContextAccordion(msg.id)}
-                          className="flex items-center justify-between w-full text-[11px] font-semibold text-slate-600 hover:text-blue-600 transition"
+                          key={sIdx}
+                          type="button"
+                          onClick={() => handleSendMessage(suggested)}
+                          className="w-full text-left p-3 rounded-xl border border-slate-200 text-xs sm:text-sm text-slate-700 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700 transition cursor-pointer"
                         >
-                          <span>
-                            📚 {msg.context_chunks.length} Potongan Konteks Terambil
-                          </span>
-                          <span className="text-[10px]">
-                            {expandedContexts[msg.id] ? "▲ Tutup" : "▼ Lihat"}
-                          </span>
+                          &ldquo;{suggested}&rdquo;
                         </button>
-
-                        {expandedContexts[msg.id] && (
-                          <div className="mt-2 space-y-1.5 max-h-48 overflow-y-auto">
-                            {msg.context_chunks.map((chunk) => (
-                              <div
-                                key={chunk.index}
-                                className="p-2 rounded bg-white border border-slate-200 text-[11px] text-slate-700"
-                              >
-                                <div className="flex items-center justify-between font-bold text-blue-700 mb-1">
-                                  <span>
-                                    [{chunk.index}] {chunk.section?.toUpperCase() || "UMUM"}
-                                  </span>
-                                  <span className="text-[10px] text-slate-400">
-                                    Halaman {chunk.page_start || "-"}
-                                  </span>
-                                </div>
-                                <p className="line-clamp-3 text-slate-600 italic">
-                                  &ldquo;{chunk.text}&rdquo;
-                                </p>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    )}
+                      ))}
+                    </div>
                   </div>
-                </div>
-              ))
-            )}
-            <div ref={messagesEndRef} />
-          </div>
+                ) : (
+                  messages.map((msg) => {
+                    const isCurrentlyStreamingMsg =
+                      isStreaming &&
+                      msg.role === "assistant" &&
+                      msg.id === messages[messages.length - 1]?.id;
 
-          {/* Kotak Input Bawah */}
-          <div className="p-3 border-t border-slate-200 bg-white shrink-0">
-            {chatError && (
-              <div className="mb-2 p-2.5 text-xs bg-rose-50 border border-rose-200 text-rose-700 rounded-lg flex items-center justify-between gap-2">
-                <span>⚠️ {chatError}</span>
-                <button
-                  type="button"
-                  onClick={() => setChatError(null)}
-                  className="text-rose-400 hover:text-rose-600 text-sm font-bold shrink-0"
-                >
-                  ✕
-                </button>
-              </div>
-            )}
-            {isStreaming && (
-              <div className="flex items-center justify-between mb-2 px-1">
-                <span className="text-xs text-slate-500 italic">
-                  Sedang menerima respon streaming...
-                </span>
-                <button
-                  onClick={handleStopStreaming}
-                  className="px-2.5 py-1 text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-md border border-rose-200 transition"
-                >
-                  ⏹ Hentikan Jawaban
-                </button>
-              </div>
-            )}
+                    return (
+                      <div
+                        key={msg.id}
+                        className={`flex flex-col ${
+                          msg.role === "user" ? "items-end" : "items-start"
+                        }`}
+                      >
+                        <div className="text-[11px] font-semibold text-slate-400 mb-1 px-1">
+                          {msg.role === "user" ? "Anda" : "Telaah Asisten"}
+                        </div>
 
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleSendMessage();
-              }}
-              className="flex items-end gap-2 bg-slate-50 rounded-xl border border-slate-200 p-2 focus-within:border-blue-500 focus-within:ring-1 focus-within:ring-blue-500 transition"
-            >
-              <textarea
-                ref={textareaRef}
-                value={inputQuery}
-                onChange={(e) => setInputQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
+                        {/* Bubble Pesan */}
+                        <div
+                          className={`max-w-[94%] rounded-2xl px-4 py-3 text-sm leading-relaxed shadow-2xs ${
+                            msg.role === "user"
+                              ? "bg-indigo-600 text-white rounded-tr-none"
+                              : msg.isError
+                                ? "bg-rose-50 text-rose-800 border border-rose-200 rounded-tl-none"
+                                : "bg-slate-50 text-slate-800 border border-slate-200 rounded-tl-none"
+                          }`}
+                        >
+                          {/* Indikator Error API */}
+                          {msg.isError && (
+                            <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-rose-700">
+                              <AlertCircle className="w-4 h-4 shrink-0" />
+                              <span>Gagal Memproses Permintaan</span>
+                            </div>
+                          )}
+
+                          {/* Indikator "Tidak Ditemukan di Paper" */}
+                          {msg.not_found && (
+                            <div className="mb-2.5 flex items-center gap-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs">
+                              <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" />
+                              <div>
+                                <span className="font-bold">Informasi Tidak Ditemukan</span>{" "}
+                                <span className="text-[11px] text-amber-700">
+                                  (Model menolak berspekulasi di luar dokumen)
+                                </span>
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Konten Teks Jawaban dengan Markdown & Sitasi Bernomor */}
+                          {msg.role === "assistant" ? (
+                            <MessageContent
+                              content={msg.content}
+                              citations={msg.citations}
+                              onSelectCitation={handleSelectCitation}
+                            />
+                          ) : (
+                            <p className="whitespace-pre-wrap">{msg.content}</p>
+                          )}
+
+                          {/* Animasi Cursor Mengetik Saat Sedang Streaming */}
+                          {isCurrentlyStreamingMsg && (
+                            <span className="inline-block w-1.5 h-4 bg-indigo-600 animate-pulse ml-1 align-middle"></span>
+                          )}
+
+                          {/* Tombol Aksi & Accordion Konteks */}
+                          {msg.role === "assistant" && !isCurrentlyStreamingMsg && msg.content && (
+                            <div className="mt-2.5 flex items-center justify-end">
+                              <button
+                                type="button"
+                                onClick={() => handleCopyMessage(msg.id, msg.content)}
+                                className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 hover:text-indigo-600 transition cursor-pointer"
+                                title="Salin jawaban"
+                              >
+                                {copiedMsgId === msg.id ? (
+                                  <>
+                                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                    <span className="text-emerald-600">Tersalin</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3.5 h-3.5" />
+                                    <span>Salin</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          )}
+
+                          {msg.context_chunks && msg.context_chunks.length > 0 && (
+                            <div className="mt-2 pt-2.5 border-t border-slate-200/80">
+                              <button
+                                type="button"
+                                onClick={() => toggleContextAccordion(msg.id)}
+                                className="flex items-center justify-between w-full text-xs font-semibold text-slate-600 hover:text-indigo-600 transition cursor-pointer"
+                              >
+                                <span className="inline-flex items-center gap-1.5">
+                                  <BookOpen className="w-3.5 h-3.5" />
+                                  <span>
+                                    {msg.context_chunks.length} Potongan Konteks Terambil
+                                  </span>
+                                </span>
+                                {expandedContexts[msg.id] ? (
+                                  <ChevronUp className="w-3.5 h-3.5" />
+                                ) : (
+                                  <ChevronDown className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+
+                              {expandedContexts[msg.id] && (
+                                <div className="mt-2 space-y-1.5 max-h-52 overflow-y-auto">
+                                  {msg.context_chunks.map((chunk) => (
+                                    <button
+                                      key={chunk.index}
+                                      type="button"
+                                      onClick={() =>
+                                        handleSelectCitation({
+                                          citation_number: chunk.index,
+                                          chunk_id: chunk.chunk_id,
+                                          section: chunk.section,
+                                          page_start: chunk.page_start,
+                                          page_end: chunk.page_end,
+                                          bbox: chunk.bbox,
+                                          snippet: chunk.text,
+                                          verified: true,
+                                        })
+                                      }
+                                      className="w-full text-left p-2.5 rounded-lg bg-white border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/40 transition text-xs text-slate-700 cursor-pointer"
+                                      title="Klik untuk melompat ke halaman ini di PDF Viewer"
+                                    >
+                                      <div className="flex items-center justify-between font-bold text-indigo-700 mb-1">
+                                        <span>
+                                          [{chunk.index}] {chunk.section?.toUpperCase() || "UMUM"}
+                                        </span>
+                                        <span className="text-[11px] font-medium text-slate-400">
+                                          Halaman {chunk.page_start || "-"}
+                                        </span>
+                                      </div>
+                                      <p className="line-clamp-3 text-slate-600 italic leading-relaxed">
+                                        &ldquo;{chunk.text}&rdquo;
+                                      </p>
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+                <div ref={messagesEndRef} />
+              </div>
+
+              {/* Kotak Input Bawah */}
+              <div className="p-3 border-t border-slate-200 bg-white shrink-0">
+                {chatError && (
+                  <div className="mb-2 p-2.5 text-xs bg-rose-50 border border-rose-200 text-rose-700 rounded-xl flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>{chatError}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setChatError(null)}
+                      className="text-rose-400 hover:text-rose-600 p-0.5 shrink-0 cursor-pointer"
+                      aria-label="Tutup error chat"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+                {isStreaming && (
+                  <div className="flex items-center justify-between mb-2 px-1">
+                    <span className="text-xs text-slate-500 italic">
+                      Sedang menerima respon streaming...
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleStopStreaming}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-lg border border-rose-200 transition cursor-pointer"
+                    >
+                      <Square className="w-3 h-3 fill-current" />
+                      <span>Hentikan Jawaban</span>
+                    </button>
+                  </div>
+                )}
+
+                <form
+                  onSubmit={(e) => {
                     e.preventDefault();
                     handleSendMessage();
-                  }
-                }}
-                disabled={isStreaming}
-                placeholder="Tanyakan sesuatu tentang isi paper ini... (Enter untuk kirim)"
-                rows={1}
-                className="flex-1 bg-transparent border-0 resize-none text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none max-h-32 p-1"
-              />
-              <button
-                type="submit"
-                disabled={!inputQuery.trim() || isStreaming}
-                className="p-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40 disabled:hover:bg-blue-600 transition shrink-0"
-                title="Kirim pertanyaan"
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
-                </svg>
-              </button>
-            </form>
-            <div className="text-[10px] text-slate-400 text-center mt-1.5">
-              Jawaban dirangkum otomatis dari teks paper dengan sitasi bernomor [1], [2].
-            </div>
-          </div>
-        </>
-      )}
-    </section>
+                  }}
+                  className="flex items-end gap-2 bg-slate-50 rounded-xl border border-slate-200 p-2 focus-within:border-indigo-500 focus-within:ring-1 focus-within:ring-indigo-500 transition"
+                >
+                  <textarea
+                    ref={textareaRef}
+                    value={inputQuery}
+                    onChange={(e) => {
+                      setInputQuery(e.target.value);
+                      e.target.style.height = "auto";
+                      e.target.style.height = `${Math.min(e.target.scrollHeight, 144)}px`;
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        handleSendMessage();
+                      }
+                    }}
+                    disabled={isStreaming}
+                    placeholder="Tanyakan sesuatu tentang isi paper ini... (Enter untuk kirim)"
+                    rows={1}
+                    className="flex-1 bg-transparent border-0 resize-none text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none max-h-36 p-1"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!inputQuery.trim() || isStreaming}
+                    className="p-2 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-40 disabled:hover:bg-indigo-600 transition shrink-0 cursor-pointer"
+                    title="Kirim pertanyaan"
+                    aria-label="Kirim pertanyaan"
+                  >
+                    <Send className="w-4 h-4" />
+                  </button>
+                </form>
+                <div className="text-[11px] text-slate-400 text-center mt-1.5">
+                  Jawaban dirangkum otomatis dari teks paper dengan sitasi bernomor [1], [2].
+                </div>
+              </div>
+            </>
+          )}
+        </section>
       </main>
 
       {/* Floating Action Button untuk Seleksi Istilah */}
@@ -1222,18 +1271,16 @@ function PaperWorkspaceContent() {
             transform: "translate(-50%, -100%)",
             zIndex: 50,
           }}
-          className="animate-in fade-in zoom-in-95 duration-150"
         >
           <button
             type="button"
             onMouseDown={(e) => {
-              // Mencegah blur / deselect saat tombol diklik
               e.preventDefault();
             }}
             onClick={handleExplainTerm}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 text-white text-xs font-semibold rounded-full shadow-lg hover:bg-blue-600 transition cursor-pointer"
+            className="flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-900 text-white text-xs font-semibold rounded-full shadow-lg hover:bg-indigo-600 transition cursor-pointer"
           >
-            <span>💡</span>
+            <Sparkles className="w-3.5 h-3.5 text-amber-300" />
             <span>Jelaskan Istilah</span>
           </button>
         </div>
@@ -1241,18 +1288,24 @@ function PaperWorkspaceContent() {
 
       {/* Popover / Modal Penjelasan Istilah */}
       {showExplainModal && (
-        <div className="fixed inset-0 bg-slate-900/30 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full overflow-hidden p-5 animate-in zoom-in-95 duration-200">
+        <div
+          className="fixed inset-0 bg-slate-900/35 backdrop-blur-xs flex items-center justify-center p-4 z-50"
+          onClick={() => setShowExplainModal(false)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full overflow-hidden p-5"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-start justify-between gap-3 mb-3">
-              <div className="flex items-center gap-2">
-                <span className="p-1.5 rounded-lg bg-blue-50 text-blue-600 text-base">
-                  💡
+              <div className="flex items-center gap-2.5">
+                <span className="p-2 rounded-xl bg-indigo-50 text-indigo-600">
+                  <Sparkles className="w-4 h-4" />
                 </span>
                 <div>
                   <h4 className="text-sm font-bold text-slate-900 leading-tight">
                     {explainedData?.term || selectedTerm}
                   </h4>
-                  <span className="text-[10px] text-slate-400">
+                  <span className="text-[11px] text-slate-400">
                     Penjelasan Konsep Ilmiah
                   </span>
                 </div>
@@ -1260,45 +1313,28 @@ function PaperWorkspaceContent() {
               <button
                 type="button"
                 onClick={() => setShowExplainModal(false)}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition text-sm cursor-pointer"
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition cursor-pointer"
+                aria-label="Tutup penjelasan istilah"
               >
-                ✕
+                <X className="w-4 h-4" />
               </button>
             </div>
 
             {isExplainingTerm ? (
               <div className="py-8 flex flex-col items-center justify-center gap-2.5 text-center">
-                <svg
-                  className="animate-spin h-6 w-6 text-blue-600"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                >
-                  <circle
-                    className="opacity-25"
-                    cx="12"
-                    cy="12"
-                    r="10"
-                    stroke="currentColor"
-                    strokeWidth="4"
-                  ></circle>
-                  <path
-                    className="opacity-75"
-                    fill="currentColor"
-                    d="M4 12a8 8 0 018-8v8H4z"
-                  ></path>
-                </svg>
+                <Loader2 className="animate-spin h-6 w-6 text-indigo-600" />
                 <span className="text-xs text-slate-500 font-medium">
                   Menyusun penjelasan singkat dari model...
                 </span>
               </div>
             ) : explainedData ? (
               <div className="space-y-3">
-                <p className="text-xs text-slate-700 leading-relaxed bg-slate-50 p-3.5 rounded-xl border border-slate-100">
+                <p className="text-sm text-slate-700 leading-relaxed bg-slate-50 p-3.5 rounded-xl border border-slate-100">
                   {explainedData.explanation}
                 </p>
 
                 {explainedData.context && (
-                  <div className="p-2.5 rounded-lg bg-slate-100/70 border border-slate-200/60 text-[11px] text-slate-500 italic">
+                  <div className="p-2.5 rounded-lg bg-slate-100/70 border border-slate-200/60 text-xs text-slate-500 italic">
                     <span className="font-semibold text-slate-600 not-italic mr-1">
                       Konteks:
                     </span>
@@ -1311,14 +1347,16 @@ function PaperWorkspaceContent() {
                     type="button"
                     onClick={() => {
                       setShowExplainModal(false);
+                      setMobilePanel("assistant");
                       setActiveTab("chat");
                       handleSendMessage(
                         `Bisa jelaskan lebih dalam mengenai konsep "${explainedData.term}" dan bagaimana penerapannya pada paper ini?`
                       );
                     }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded-lg transition shadow-xs cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl transition shadow-2xs cursor-pointer"
                   >
-                    <span>💬 Tanya Lanjutan di Chat</span>
+                    <MessageSquare className="w-3.5 h-3.5" />
+                    <span>Tanya Lanjutan di Chat</span>
                   </button>
                 </div>
               </div>
@@ -1336,11 +1374,10 @@ export default function PaperWorkspacePage() {
       fallback={
         <div className="flex h-screen items-center justify-center bg-slate-50">
           <div className="flex flex-col items-center gap-3">
-            <svg className="animate-spin h-8 w-8 text-blue-600" viewBox="0 0 24 24" fill="none">
-              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
-            </svg>
-            <span className="text-sm font-medium text-slate-600">Memuat ruang kerja paper...</span>
+            <Loader2 className="animate-spin h-8 w-8 text-indigo-600" />
+            <span className="text-sm font-medium text-slate-600">
+              Memuat ruang kerja paper...
+            </span>
           </div>
         </div>
       }

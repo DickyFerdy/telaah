@@ -131,3 +131,13 @@ Catatan keputusan desain. Tambahkan entri baru di bawah setiap kali memilih anta
 - Keputusan: Opsi C (dikonfirmasi pengguna pada 2026-12-07).
 - Bukti: audit langsung `backend/app/core/config.py`, `client.py`, `embedder.py`, dan `reranker.py`.
 - Konsekuensi: kegagalan autentikasi, model, atau kuota langsung terlihat jelas saat pengujian manual di UI, sementara suite `pytest` tetap berjalan cepat dan offline dengan `ENVIRONMENT=testing`.
+
+## D-010: Sistem Desain UI Light-Mode, lucide-react, dan Renderer Markdown+Sitasi Ringan
+- Tanggal: 2026-12-09
+- Status: diterima
+- Konteks: Halaman frontend sebelumnya memiliki beberapa inkonsistensi visual: konflik `@media (prefers-color-scheme: dark)` di `globals.css` dengan komponen terang, warna aksen terpecah antara `blue-600` dan `indigo-600`, ikon campuran SVG inline dan emoji mentah, panel PDF yang tersembunyi total di layar `< md`, serta jawaban LLM yang menampilkan sintaks Markdown mentah (`**bold**`, bullet list).
+- Opsi:
+  - A: Mempertahankan SVG inline kustom dan teks polos tanpa library ikon.
+  - B: Menetapkan palet light-mode akademik Indigo–Slate yang seragam (`color-scheme: light`), menambahkan `lucide-react` untuk ikonografi konsisten, membuat komponen bersama `AppHeader` dan `MessageContent` (renderer Markdown + sitasi `[n]` aman tanpa `dangerouslySetInnerHTML`), serta menambahkan switcher PDF/Asisten di layar kecil.
+- Keputusan: Opsi B (disetujui pengguna pada 2026-12-09, termasuk penambahan `lucide-react`, tema light-mode saja, dan tombol bantu isi akun demo di `/login`).
+- Konsekuensi: Menambah satu dependensi UI ringan (`lucide-react`), namun menjaga ukuran bundle tetap kecil dan seluruh tampilan antar halaman seragam serta responsif di desktop maupun mobile.
