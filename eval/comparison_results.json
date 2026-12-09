@@ -1,49 +1,53 @@
 {
-  "timestamp": "2026-11-19 20:18:10",
+  "timestamp": "2026-12-09 18:46:25",
+  "mode_live": true,
+  "provider": "ai_studio",
+  "chat_model": "gemini-3.5-flash-lite",
+  "embedding_model": "gemini-embedding-001",
   "comparison": {
     "vector_only": {
       "label": "Vektor Saja (Dense)",
       "summary": {
         "total_queries": 30,
-        "avg_token_f1": 0.8898,
-        "avg_rouge_l": 0.8898,
+        "avg_token_f1": 0.6141,
+        "avg_rouge_l": 0.573,
         "refusal_accuracy": 1.0,
-        "avg_citation_page_recall": 0.45,
-        "avg_grounding_rate": 1.0,
+        "avg_citation_page_recall": 0.9333,
+        "avg_grounding_rate": 0.9667,
         "latency_ms": {
-          "mean": 0.42,
-          "p50": 0.39,
-          "p95": 0.62,
-          "retrieval_mean": 0.42,
-          "generation_mean": 0.0
+          "mean": 4455.28,
+          "p50": 3761.71,
+          "p95": 7454.91,
+          "retrieval_mean": 2414.98,
+          "generation_mean": 2040.3
         },
         "tokens": {
-          "total_input": 26570,
-          "total_output": 794,
-          "avg_input_per_query": 885.7,
-          "avg_output_per_query": 26.5
+          "total_input": 40860,
+          "total_output": 1300,
+          "avg_input_per_query": 1362.0,
+          "avg_output_per_query": 43.3
         },
         "cost_usd": {
-          "total": 0.002231,
-          "avg_per_query": 7.4e-05
+          "total": 0.003454,
+          "avg_per_query": 0.000115
         },
         "by_category": {
           "factual": {
             "count": 15,
-            "avg_token_f1": 0.9717,
-            "avg_rouge_l": 0.9717,
-            "avg_citation_recall": 0.2333
+            "avg_token_f1": 0.5942,
+            "avg_rouge_l": 0.5521,
+            "avg_citation_recall": 0.9333
           },
           "reasoning": {
             "count": 5,
-            "avg_token_f1": 0.9762,
-            "avg_rouge_l": 0.9762,
-            "avg_citation_recall": 0.0
+            "avg_token_f1": 0.6391,
+            "avg_rouge_l": 0.5678,
+            "avg_citation_recall": 0.8
           },
           "table_figure": {
             "count": 5,
-            "avg_token_f1": 0.9629,
-            "avg_rouge_l": 0.9629,
+            "avg_token_f1": 0.7788,
+            "avg_rouge_l": 0.7297,
             "avg_citation_recall": 1.0
           },
           "unanswerable": {
@@ -59,52 +63,52 @@
       "label": "Kata Kunci Saja (BM25)",
       "summary": {
         "total_queries": 30,
-        "avg_token_f1": 0.8898,
-        "avg_rouge_l": 0.8898,
+        "avg_token_f1": 0.6152,
+        "avg_rouge_l": 0.5779,
         "refusal_accuracy": 1.0,
         "avg_citation_page_recall": 0.8167,
-        "avg_grounding_rate": 1.0,
+        "avg_grounding_rate": 0.9333,
         "latency_ms": {
-          "mean": 0.12,
-          "p50": 0.11,
-          "p95": 0.16,
-          "retrieval_mean": 0.12,
-          "generation_mean": 0.0
+          "mean": 2361.05,
+          "p50": 1904.35,
+          "p95": 3431.73,
+          "retrieval_mean": 0.46,
+          "generation_mean": 2360.6
         },
         "tokens": {
-          "total_input": 27843,
-          "total_output": 794,
-          "avg_input_per_query": 928.1,
-          "avg_output_per_query": 26.5
+          "total_input": 38642,
+          "total_output": 1379,
+          "avg_input_per_query": 1288.1,
+          "avg_output_per_query": 46.0
         },
         "cost_usd": {
-          "total": 0.002326,
-          "avg_per_query": 7.8e-05
+          "total": 0.003312,
+          "avg_per_query": 0.00011
         },
         "by_category": {
           "factual": {
             "count": 15,
-            "avg_token_f1": 0.9717,
-            "avg_rouge_l": 0.9717,
+            "avg_token_f1": 0.5961,
+            "avg_rouge_l": 0.5631,
             "avg_citation_recall": 0.8333
           },
           "reasoning": {
             "count": 5,
-            "avg_token_f1": 0.9762,
-            "avg_rouge_l": 0.9762,
-            "avg_citation_recall": 0.4
+            "avg_token_f1": 0.6481,
+            "avg_rouge_l": 0.5623,
+            "avg_citation_recall": 0.8
           },
           "table_figure": {
             "count": 5,
-            "avg_token_f1": 0.9629,
-            "avg_rouge_l": 0.9629,
+            "avg_token_f1": 0.7968,
+            "avg_rouge_l": 0.7577,
             "avg_citation_recall": 1.0
           },
           "unanswerable": {
             "count": 5,
-            "avg_token_f1": 0.4842,
-            "avg_rouge_l": 0.4842,
-            "avg_citation_recall": 1.0
+            "avg_token_f1": 0.458,
+            "avg_rouge_l": 0.458,
+            "avg_citation_recall": 0.6
           }
         }
       }
@@ -113,52 +117,52 @@
       "label": "Vektor + BM25 (RRF)",
       "summary": {
         "total_queries": 30,
-        "avg_token_f1": 0.8898,
-        "avg_rouge_l": 0.8898,
+        "avg_token_f1": 0.5348,
+        "avg_rouge_l": 0.4972,
         "refusal_accuracy": 1.0,
-        "avg_citation_page_recall": 0.6833,
-        "avg_grounding_rate": 1.0,
+        "avg_citation_page_recall": 0.9333,
+        "avg_grounding_rate": 0.9667,
         "latency_ms": {
-          "mean": 0.52,
-          "p50": 0.49,
-          "p95": 0.6,
-          "retrieval_mean": 0.52,
-          "generation_mean": 0.0
+          "mean": 2788.27,
+          "p50": 2146.4,
+          "p95": 4968.15,
+          "retrieval_mean": 4.44,
+          "generation_mean": 2783.83
         },
         "tokens": {
-          "total_input": 26968,
-          "total_output": 794,
-          "avg_input_per_query": 898.9,
-          "avg_output_per_query": 26.5
+          "total_input": 40860,
+          "total_output": 1607,
+          "avg_input_per_query": 1362.0,
+          "avg_output_per_query": 53.6
         },
         "cost_usd": {
-          "total": 0.002261,
-          "avg_per_query": 7.5e-05
+          "total": 0.003547,
+          "avg_per_query": 0.000118
         },
         "by_category": {
           "factual": {
             "count": 15,
-            "avg_token_f1": 0.9717,
-            "avg_rouge_l": 0.9717,
-            "avg_citation_recall": 0.6333
+            "avg_token_f1": 0.5185,
+            "avg_rouge_l": 0.4829,
+            "avg_citation_recall": 1.0
           },
           "reasoning": {
             "count": 5,
-            "avg_token_f1": 0.9762,
-            "avg_rouge_l": 0.9762,
-            "avg_citation_recall": 0.2
+            "avg_token_f1": 0.5234,
+            "avg_rouge_l": 0.444,
+            "avg_citation_recall": 0.8
           },
           "table_figure": {
             "count": 5,
-            "avg_token_f1": 0.9629,
-            "avg_rouge_l": 0.9629,
+            "avg_token_f1": 0.6634,
+            "avg_rouge_l": 0.6241,
             "avg_citation_recall": 1.0
           },
           "unanswerable": {
             "count": 5,
-            "avg_token_f1": 0.4842,
-            "avg_rouge_l": 0.4842,
-            "avg_citation_recall": 1.0
+            "avg_token_f1": 0.4663,
+            "avg_rouge_l": 0.4663,
+            "avg_citation_recall": 0.8
           }
         }
       }
@@ -167,56 +171,56 @@
       "label": "Hybrid + Reranking",
       "summary": {
         "total_queries": 30,
-        "avg_token_f1": 0.8898,
-        "avg_rouge_l": 0.8898,
+        "avg_token_f1": 0.6058,
+        "avg_rouge_l": 0.5696,
         "refusal_accuracy": 1.0,
-        "avg_citation_page_recall": 0.85,
-        "avg_grounding_rate": 1.0,
+        "avg_citation_page_recall": 0.9667,
+        "avg_grounding_rate": 0.9667,
         "latency_ms": {
-          "mean": 0.93,
-          "p50": 0.86,
-          "p95": 1.17,
-          "retrieval_mean": 0.93,
-          "generation_mean": 0.0
+          "mean": 2704.65,
+          "p50": 2472.95,
+          "p95": 4414.66,
+          "retrieval_mean": 3.7,
+          "generation_mean": 2700.95
         },
         "tokens": {
-          "total_input": 28206,
-          "total_output": 794,
-          "avg_input_per_query": 940.2,
-          "avg_output_per_query": 26.5
+          "total_input": 40860,
+          "total_output": 1404,
+          "avg_input_per_query": 1362.0,
+          "avg_output_per_query": 46.8
         },
         "cost_usd": {
-          "total": 0.002354,
-          "avg_per_query": 7.8e-05
+          "total": 0.003486,
+          "avg_per_query": 0.000116
         },
         "by_category": {
           "factual": {
             "count": 15,
-            "avg_token_f1": 0.9717,
-            "avg_rouge_l": 0.9717,
-            "avg_citation_recall": 0.8333
+            "avg_token_f1": 0.6581,
+            "avg_rouge_l": 0.6259,
+            "avg_citation_recall": 1.0
           },
           "reasoning": {
             "count": 5,
-            "avg_token_f1": 0.9762,
-            "avg_rouge_l": 0.9762,
-            "avg_citation_recall": 0.6
+            "avg_token_f1": 0.5178,
+            "avg_rouge_l": 0.4545,
+            "avg_citation_recall": 1.0
           },
           "table_figure": {
             "count": 5,
-            "avg_token_f1": 0.9629,
-            "avg_rouge_l": 0.9629,
+            "avg_token_f1": 0.672,
+            "avg_rouge_l": 0.615,
             "avg_citation_recall": 1.0
           },
           "unanswerable": {
             "count": 5,
-            "avg_token_f1": 0.4842,
-            "avg_rouge_l": 0.4842,
-            "avg_citation_recall": 1.0
+            "avg_token_f1": 0.4705,
+            "avg_rouge_l": 0.4705,
+            "avg_citation_recall": 0.8
           }
         }
       }
     }
   },
-  "markdown_table": "| Konfigurasi | Akurasi (F1) | ROUGE-L | Sitasi (Recall) | Penolakan Benar | p50 Latency | Mean Latency | Biaya / Query |\n|---|---|---|---|---|---|---|---|\n| **Vektor Saja (Dense)** | 88.98% | 88.98% | 45.00% | 100.00% | 0.4 ms | 0.4 ms | $0.000074 |\n| **Kata Kunci Saja (BM25)** | 88.98% | 88.98% | 81.67% | 100.00% | 0.1 ms | 0.1 ms | $0.000078 |\n| **Vektor + BM25 (RRF)** | 88.98% | 88.98% | 68.33% | 100.00% | 0.5 ms | 0.5 ms | $0.000075 |\n| **Hybrid + Reranking** | 88.98% | 88.98% | 85.00% | 100.00% | 0.9 ms | 0.9 ms | $0.000078 |"
+  "markdown_table": "| Konfigurasi | Akurasi (F1) | ROUGE-L | Sitasi (Recall) | Penolakan Benar | p50 Latency | Mean Latency | Biaya / Query |\n|---|---|---|---|---|---|---|---|\n| **Vektor Saja (Dense)** | 61.41% | 57.30% | 93.33% | 100.00% | 3761.7 ms | 4455.3 ms | $0.000115 |\n| **Kata Kunci Saja (BM25)** | 61.52% | 57.79% | 81.67% | 100.00% | 1904.3 ms | 2361.1 ms | $0.000110 |\n| **Vektor + BM25 (RRF)** | 53.48% | 49.72% | 93.33% | 100.00% | 2146.4 ms | 2788.3 ms | $0.000118 |\n| **Hybrid + Reranking** | 60.58% | 56.96% | 96.67% | 100.00% | 2472.9 ms | 2704.7 ms | $0.000116 |"
 }

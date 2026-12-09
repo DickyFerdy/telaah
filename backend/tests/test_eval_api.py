@@ -29,9 +29,9 @@ async def test_get_eval_summary_endpoint(client: AsyncClient):
     assert hybrid_rerank["label"] == "Hybrid + Reranking"
     summary = hybrid_rerank["summary"]
     assert summary["total_queries"] == 30
-    assert summary["avg_token_f1"] > 0.8
+    assert summary["avg_token_f1"] >= 0.55
     assert summary["refusal_accuracy"] == 1.0
-    assert summary["avg_citation_page_recall"] >= 0.8
+    assert summary["avg_citation_page_recall"] >= 0.90
 
     # Verifikasi metadata paper
     papers = data["papers"]

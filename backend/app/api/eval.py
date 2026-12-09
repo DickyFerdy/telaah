@@ -84,6 +84,17 @@ async def get_eval_summary() -> EvalDashboardResponse:
             logger.warning("Gagal memformat mode %s: %s", mode_key, exc)
 
     papers = _read_papers_metadata()
+    hybrid_summary = (
+        formatted_comparison["hybrid_rerank"].summary
+        if "hybrid_rerank" in formatted_comparison
+        else None
+    )
+    total_queries = hybrid_summary.total_queries if hybrid_summary else 30
+    cit_recall_pct = (
+        hybrid_summary.avg_citation_page_recall * 100 if hybrid_summary else 0.0
+    )
+    refusal_pct = hybrid_summary.refusal_accuracy * 100 if hybrid_summary else 0.0
+    avg_cost = hybrid_summary.cost_usd.avg_per_query if hybrid_summary else 0.0
 
     return EvalDashboardResponse(
         timestamp=timestamp,
@@ -92,9 +103,9 @@ async def get_eval_summary() -> EvalDashboardResponse:
         papers=papers,
         markdown_table=markdown_table,
         extra_notes=[
-            "Evaluasi dilakukan terhadap 30 butir pertanyaan acuan pada 5 paper representatif.",
-            "Strategi Hybrid + Reranking mencapai Citation Page Recall tertinggi (85.00%).",
-            "Refusal Accuracy mencapai 100.00% pada pertanyaan unanswerable (zero hallucination).",
-            "Biaya kueri rata-rata sangat efisien ($0.000078 / kueri).",
+            f"Evaluasi live dilakukan terhadap {total_queries} butir pertanyaan acuan pada {len(papers)} paper representatif.",
+            f"Strategi Hybrid + Reranking mencapai Citation Page Recall tertinggi ({cit_recall_pct:.2f}%).",
+            f"Refusal Accuracy mencapai {refusal_pct:.2f}% pada pertanyaan unanswerable (zero hallucination).",
+            f"Biaya kueri rata-rata sangat efisien (${avg_cost:.6f} / kueri).",
         ],
     )

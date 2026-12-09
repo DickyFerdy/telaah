@@ -27,7 +27,8 @@ if str(BACKEND_DIR) not in sys.path:
 if str(EVAL_DIR) not in sys.path:
     sys.path.insert(0, str(EVAL_DIR))
 
-from run_eval import run_evaluation
+from app.core.config import settings
+from run_eval import PaperCache, run_evaluation
 
 logger = logging.getLogger("eval_comparison")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -104,9 +105,11 @@ async def run_comparison_benchmark(
     limit: int | None = None,
     output_path: Path | None = None,
     offline: bool = False,
+    delay_seconds: float = 0.0,
 ) -> dict[str, Any]:
     """Mengeksekusi benchmark komparatif penuh pada seluruh mode."""
     comparison: dict[str, Any] = {}
+    shared_cache = PaperCache(papers_dir)
 
     for mode in MODES:
         print(f"\n>>> MENJALANKAN EVALUASI MODE: {MODE_LABELS[mode]} [{mode}] <<<")
@@ -117,6 +120,8 @@ async def run_comparison_benchmark(
             limit=limit,
             output_path=None,  # Jangan timpa file tunggal
             offline=offline,
+            cache=shared_cache,
+            delay_seconds=delay_seconds,
         )
         comparison[mode] = {
             "label": MODE_LABELS[mode],
@@ -132,6 +137,10 @@ async def run_comparison_benchmark(
     if output_path:
         final_data = {
             "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "mode_live": not offline,
+            "provider": settings.gemini_provider,
+            "chat_model": settings.gemini_chat_model,
+            "embedding_model": settings.gemini_embedding_model,
             "comparison": comparison,
             "markdown_table": md_table,
         }
@@ -153,6 +162,7 @@ def main():
         help="Path file JSON output perbandingan",
     )
     parser.add_argument("--offline", action="store_true", help="Paksa mode simulasi offline")
+    parser.add_argument("--delay", type=float, default=0.3, help="Jeda antar kueri (detik) saat mode live")
 
     args = parser.parse_args()
 
@@ -163,6 +173,7 @@ def main():
             limit=args.limit,
             output_path=args.output,
             offline=args.offline,
+            delay_seconds=args.delay,
         )
     )
 
