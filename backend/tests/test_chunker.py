@@ -1,6 +1,7 @@
 from app.ingest.chunker import (
     chunk_document_sections,
     estimate_token_count,
+    format_chunk_for_embedding,
     split_text_into_sentences,
 )
 from app.ingest.parser import TextBlock
@@ -107,3 +108,80 @@ def test_chunk_document_sections_splits_long_block() -> None:
         assert c.page_start == 3
         assert c.page_end == 3
         assert len(c.text) > 0
+
+
+def test_chunk_document_sections_sliding_overlap_within_section_only() -> None:
+    block1 = SectionBlock(
+        section=SectionType.METHODOLOGY,
+        page_number=1,
+        block=TextBlock(
+            text="First sentence of method. Last sentence of chunk zero.",
+            bbox=(50, 100, 400, 140),
+            block_no=0,
+        ),
+    )
+    block2 = SectionBlock(
+        section=SectionType.METHODOLOGY,
+        page_number=1,
+        block=TextBlock(
+            text="Second block starts here with additional method details.",
+            bbox=(50, 150, 400, 190),
+            block_no=1,
+        ),
+    )
+    next_sec_block = SectionBlock(
+        section=SectionType.EXPERIMENTS_RESULTS,
+        page_number=2,
+        block=TextBlock(
+            text="Results section must not contain overlap from methodology.",
+            bbox=(50, 100, 400, 140),
+            block_no=2,
+        ),
+    )
+
+    segments = [
+        SectionSegment(
+            section=SectionType.METHODOLOGY,
+            title="Methodology",
+            blocks=[block1, block2],
+        ),
+        SectionSegment(
+            section=SectionType.EXPERIMENTS_RESULTS,
+            title="Results",
+            blocks=[next_sec_block],
+        ),
+    ]
+
+    chunks = chunk_document_sections(
+        segments,
+        target_chars=60,
+        max_chars=500,
+        overlap_sentences=1,
+    )
+
+    assert len(chunks) == 3
+    assert chunks[0].section == "methodology"
+    assert chunks[1].section == "methodology"
+    assert chunks[1].text.startswith("Last sentence of chunk zero.")
+    assert "Second block starts here" in chunks[1].text
+
+    # Section berikutnya tidak boleh mewarisi overlap dari section sebelumnya
+    assert chunks[2].section == "experiments_results"
+    assert "Second block" not in chunks[2].text
+    assert chunks[2].text.startswith("Results section must not contain overlap")
+
+
+def test_format_chunk_for_embedding() -> None:
+    assert (
+        format_chunk_for_embedding("Body text.", "Attention Is All You Need", "methodology")
+        == "[Attention Is All You Need | METHODOLOGY]\nBody text."
+    )
+    assert (
+        format_chunk_for_embedding("Body text.", paper_title="Paper A", section=None)
+        == "[Paper A]\nBody text."
+    )
+    assert (
+        format_chunk_for_embedding("Body text.", paper_title=None, section="abstract")
+        == "[ABSTRACT]\nBody text."
+    )
+    assert format_chunk_for_embedding("  Body text.  ") == "Body text."

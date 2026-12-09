@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pymupdf
 import pytest
-from app.ingest.parser import parse_pdf
+from app.ingest.parser import clean_text, parse_pdf
 
 
 @pytest.fixture
@@ -77,3 +77,56 @@ def test_parse_pdf_invalid_file(tmp_path: Path) -> None:
     corrupt_file.write_bytes(b"Bukan konten PDF")
     with pytest.raises(ValueError, match="Gagal membuka dokumen PDF"):
         parse_pdf(corrupt_file)
+
+
+def test_clean_text_dehyphenates_and_normalizes() -> None:
+    raw = "trans-\nformer  architec-\nture\n\n  is   fast."
+    assert clean_text(raw) == "transformer architecture\nis fast."
+
+
+def test_parse_pdf_two_column_reading_order(tmp_path: Path) -> None:
+    pdf_path = tmp_path / "two_col.pdf"
+    doc = pymupdf.open()
+    page = doc.new_page(width=600.0, height=800.0)
+
+    # Judul membentang melintasi tengah halaman (full-width)
+    page.insert_text(
+        pymupdf.Point(50, 60),
+        "A Comprehensive Study of Two-Column Scientific Paper Parsing",
+        fontsize=14,
+    )
+    # Sisipkan seluruh kolom kanan lebih dulu lalu kolom kiri (urutan stream terbalik)
+    # agar PyMuPDF menghasilkan 4 blok terpisah yang harus diurutkan ulang menjadi Kiri -> Kanan
+    page.insert_textbox(
+        pymupdf.Rect(330, 120, 560, 180),
+        "Right column first paragraph.\nSecond line of right first.",
+        fontsize=10,
+    )
+    page.insert_textbox(
+        pymupdf.Rect(330, 240, 560, 300),
+        "Right column second paragraph.\nSecond line of right second.",
+        fontsize=10,
+    )
+    page.insert_textbox(
+        pymupdf.Rect(40, 120, 260, 180),
+        "Left column first paragraph.\nSecond line of left first.",
+        fontsize=10,
+    )
+    page.insert_textbox(
+        pymupdf.Rect(40, 240, 260, 300),
+        "Left column second paragraph.\nSecond line of left second.",
+        fontsize=10,
+    )
+
+    doc.save(str(pdf_path))
+    doc.close()
+
+    parsed = parse_pdf(pdf_path)
+    texts = [b.text for b in parsed.pages[0].blocks]
+    assert texts == [
+        "A Comprehensive Study of Two-Column Scientific Paper Parsing",
+        "Left column first paragraph.\nSecond line of left first.",
+        "Left column second paragraph.\nSecond line of left second.",
+        "Right column first paragraph.\nSecond line of right first.",
+        "Right column second paragraph.\nSecond line of right second.",
+    ]

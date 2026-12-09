@@ -69,3 +69,37 @@ async def test_run_ingest_pipeline_error_handling(tmp_path: Path) -> None:
     assert mock_paper.status == "failed"
     assert mock_paper.error_message is not None
     assert "tidak ditemukan" in mock_paper.error_message.lower()
+
+
+@pytest.mark.asyncio
+async def test_run_ingest_pipeline_embeds_with_contextual_prefix(
+    test_pdf_file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    paper_id = uuid.uuid4()
+    mock_paper = Paper(
+        id=paper_id,
+        user_id=uuid.uuid4(),
+        title="Attention Is All You Need",
+        file_path=str(test_pdf_file),
+        status="uploaded",
+        source_type="upload",
+    )
+
+    captured_texts: list[str] = []
+
+    async def spy_embed(texts: list[str], task: str = "RETRIEVAL_DOCUMENT"):
+        captured_texts.extend(texts)
+        return [[0.1] * 768 for _ in texts]
+
+    monkeypatch.setattr("app.ingest.pipeline.embed", spy_embed)
+
+    mock_db = AsyncMock()
+    mock_db.add = lambda obj: None
+    mock_db.scalar = AsyncMock(return_value=mock_paper)
+
+    await run_ingest_pipeline(paper_id=paper_id, session=mock_db)
+
+    assert mock_paper.status == "ready"
+    assert len(captured_texts) > 0
+    assert all(t.startswith("[Attention Is All You Need | ") for t in captured_texts)

@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.ai_errors import AIServiceError
 from app.db.models import Chunk, Paper, User
+from app.ingest.chunker import format_chunk_for_embedding
 from app.ingest.embedder import embed
 
 
@@ -45,7 +46,15 @@ async def reembed_paper_chunks(
     if dry_run:
         return len(chunks)
 
-    texts = [chunk.text for chunk in chunks]
+    paper_title = await db.scalar(select(Paper.title).where(Paper.id == paper_id))
+    texts = [
+        format_chunk_for_embedding(
+            chunk.text,
+            paper_title=paper_title,
+            section=chunk.section,
+        )
+        for chunk in chunks
+    ]
     vectors = await embed(texts, task="RETRIEVAL_DOCUMENT", batch_size=batch_size)
     if len(vectors) != len(chunks):
         raise ValueError(

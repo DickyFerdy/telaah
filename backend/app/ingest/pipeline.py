@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Paper
 from app.db.session import async_session_maker
-from app.ingest.chunker import chunk_document_sections
+from app.ingest.chunker import chunk_document_sections, format_chunk_for_embedding
 from app.ingest.embedder import embed
 from app.ingest.parser import parse_pdf
 from app.ingest.sections import identify_document_sections
@@ -76,10 +76,17 @@ async def _execute_pipeline(paper_id: uuid.UUID, db: AsyncSession) -> None:
         await db.commit()
         await db.refresh(paper)
 
-        # 5. Batch embedding
+        # 5. Batch embedding (sisipkan prefix konteks [Title | SECTION] saat embedding)
         logger.info(f"[Ingest Pipeline] Menghasilkan embedding untuk {len(chunks)} chunks")
-        chunk_texts = [c.text for c in chunks]
-        embeddings = await embed(chunk_texts, task="RETRIEVAL_DOCUMENT")
+        embed_texts = [
+            format_chunk_for_embedding(
+                c.text,
+                paper_title=paper.title,
+                section=c.section,
+            )
+            for c in chunks
+        ]
+        embeddings = await embed(embed_texts, task="RETRIEVAL_DOCUMENT")
 
         # 6. Simpan chunks & embeddings ke database
         logger.info("[Ingest Pipeline] Menyimpan chunks dan vektor ke PostgreSQL")
