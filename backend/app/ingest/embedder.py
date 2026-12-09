@@ -1,6 +1,8 @@
 import asyncio
+import hashlib
 import logging
-from typing import Literal
+import math
+from typing import Any, Literal
 
 import httpx
 
@@ -8,22 +10,18 @@ from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
-EMBEDDING_MODEL = "text-embedding-004"
 EMBEDDING_DIM = 768
-GEMINI_API_URL = f"https://generativelanguage.googleapis.com/v1beta/models/{EMBEDDING_MODEL}:batchEmbedContents"
+RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 
-# Task type valid Gemini: "RETRIEVAL_DOCUMENT", "RETRIEVAL_QUERY", "SEMANTIC_SIMILARITY", dll.
+# Task type valid Gemini/Vertex AI: "RETRIEVAL_DOCUMENT", "RETRIEVAL_QUERY", "SEMANTIC_SIMILARITY", dll.
 TaskType = Literal["RETRIEVAL_DOCUMENT", "RETRIEVAL_QUERY", "SEMANTIC_SIMILARITY"]
 
 
 def _generate_synthetic_embedding(text: str, dim: int = EMBEDDING_DIM) -> list[float]:
     """
-    Fallback deterministik untuk mode pengujian atau saat API key tidak disetel.
-    Menghasilkan vektor 768-dimensi yang dinormalisasi.
+    Fallback deterministik khusus untuk mode pengujian offline (ENVIRONMENT=testing).
+    Menghasilkan vektor ternormalisasi berdimensi `dim`.
     """
-    import hashlib
-    import math
-
     seed = int(hashlib.sha256(text.encode("utf-8")).hexdigest()[:8], 16)
     vector = []
     norm = 0.0
@@ -35,6 +33,81 @@ def _generate_synthetic_embedding(text: str, dim: int = EMBEDDING_DIM) -> list[f
     return [round(v / norm, 6) for v in vector]
 
 
+def _build_embed_request(
+    batch: list[str],
+    task: TaskType,
+    dim: int,
+) -> tuple[str, dict[str, Any]]:
+    """Membangun URL dan payload JSON sesuai provider (`vertex_ai` atau `ai_studio`)."""
+    model_name = settings.gemini_embedding_model.strip().removeprefix("models/")
+
+    if settings.gemini_provider == "ai_studio":
+        url = settings.build_gemini_model_url(model_name, "batchEmbedContents")
+        payload: dict[str, Any] = {
+            "requests": [
+                {
+                    "model": f"models/{model_name}",
+                    "content": {"parts": [{"text": t}]},
+                    "taskType": task,
+                    "outputDimensionality": dim,
+                }
+                for t in batch
+            ]
+        }
+        return url, payload
+
+    url = settings.build_gemini_model_url(model_name, "predict")
+    payload = {
+        "instances": [
+            {
+                "content": t,
+                "task_type": task,
+            }
+            for t in batch
+        ],
+        "parameters": {
+            "outputDimensionality": dim,
+            "autoTruncate": True,
+        },
+    }
+    return url, payload
+
+
+def _parse_embed_response(
+    data: dict[str, Any],
+    expected_count: int,
+    dim: int,
+) -> list[list[float]]:
+    """Mengekstrak daftar vektor embedding dari respons Vertex AI atau AI Studio."""
+    vectors: list[list[float]] = []
+
+    if settings.gemini_provider == "ai_studio":
+        raw_embeddings = data.get("embeddings", [])
+        for item in raw_embeddings:
+            values = item.get("values", [])
+            if len(values) != dim:
+                raise ValueError(
+                    f"Dimensi embedding tidak sesuai: diharapkan {dim}, diterima {len(values)}"
+                )
+            vectors.append(values)
+    else:
+        predictions = data.get("predictions", [])
+        for item in predictions:
+            emb_obj = item.get("embeddings", {})
+            values = emb_obj.get("values", []) if isinstance(emb_obj, dict) else []
+            if len(values) != dim:
+                raise ValueError(
+                    f"Dimensi embedding tidak sesuai: diharapkan {dim}, diterima {len(values)}"
+                )
+            vectors.append(values)
+
+    if len(vectors) != expected_count:
+        raise ValueError(
+            f"Jumlah vektor embedding tidak sesuai: diharapkan {expected_count}, diterima {len(vectors)}"
+        )
+    return vectors
+
+
 async def embed(
     texts: list[str],
     task: TaskType = "RETRIEVAL_DOCUMENT",
@@ -43,80 +116,87 @@ async def embed(
 ) -> list[list[float]]:
     """
     Antarmuka tunggal untuk menghasilkan vektor embedding.
-    
+
     Fitur:
-    - Task type: 'RETRIEVAL_DOCUMENT' (untuk chunking) atau 'RETRIEVAL_QUERY' (untuk query user).
-    - Batching otomatis (maks. 20 item per request ke Gemini).
-    - Rate limit protection: exponential backoff saat HTTP 429.
-    - Fallback sintetis jika `GEMINI_API_KEY` kosong (mempermudah unit testing offline).
+    - Mendukung Vertex AI (`:predict`) maupun Google AI Studio (`:batchEmbedContents`).
+    - Autentikasi via header `x-goog-api-key` (aman dari kebocoran kunci di log URL).
+    - Batching otomatis dan exponential backoff untuk HTTP 429 / 5xx / transport error.
+    - Fallback sintetis hanya jika API key kosong atau `ENVIRONMENT=testing`.
     """
     if not texts:
         return []
 
+    dim = settings.gemini_embedding_dim
     api_key = settings.gemini_api_key.strip()
-    if not api_key or api_key.startswith("AQ.") or settings.environment == "testing":
+    if not api_key or settings.environment == "testing":
         logger.warning(
-            "GEMINI_API_KEY tidak disetel atau dummy key. Menggunakan synthetic embeddings untuk pengujian."
+            "Mode testing atau GEMINI_API_KEY kosong. Menggunakan synthetic embeddings."
         )
-        return [_generate_synthetic_embedding(t, EMBEDDING_DIM) for t in texts]
+        return [_generate_synthetic_embedding(t, dim) for t in texts]
 
+    headers = {
+        "Content-Type": "application/json",
+        "x-goog-api-key": api_key,
+    }
     results: list[list[float]] = []
 
     async with httpx.AsyncClient(timeout=30.0) as client:
-        # Proses per batch
         for i in range(0, len(texts), batch_size):
             batch = texts[i : i + batch_size]
-            requests_payload = []
-            for t in batch:
-                requests_payload.append(
-                    {
-                        "model": f"models/{EMBEDDING_MODEL}",
-                        "content": {"parts": [{"text": t}]},
-                        "taskType": task,
-                        "outputDimensionality": EMBEDDING_DIM,
-                    }
-                )
-
-            payload = {"requests": requests_payload}
+            url, payload = _build_embed_request(batch, task=task, dim=dim)
             delay = 2.0
 
             for attempt in range(max_retries):
                 try:
-                    resp = await client.post(
-                        f"{GEMINI_API_URL}?key={api_key}",
-                        json=payload,
-                        headers={"Content-Type": "application/json"},
-                    )
+                    resp = await client.post(url, json=payload, headers=headers)
 
-                    # Jika kena rate limit (429)
-                    if resp.status_code == 429:
+                    if resp.status_code in RETRYABLE_STATUS_CODES:
                         if attempt == max_retries - 1:
                             resp.raise_for_status()
                         logger.warning(
-                            f"Rate limit Gemini (429). Menunggu {delay} detik (percobaan {attempt + 1}/{max_retries})..."
+                            "Embedding API mengembalikan HTTP %s. Menunggu %.1f detik (percobaan %d/%d)...",
+                            resp.status_code,
+                            delay,
+                            attempt + 1,
+                            max_retries,
                         )
                         await asyncio.sleep(delay)
                         delay *= 2
                         continue
 
-                    resp.raise_for_status()
+                    if resp.status_code >= 400:
+                        error_detail = resp.text[:300].strip()
+                        raise RuntimeError(
+                            f"Embedding API gagal dengan HTTP {resp.status_code}: {error_detail}"
+                        )
+
                     data = resp.json()
-                    raw_embeddings = data.get("embeddings", [])
-                    for item in raw_embeddings:
-                        values = item.get("values", [])
-                        if len(values) != EMBEDDING_DIM:
-                            raise ValueError(
-                                f"Dimensi embedding tidak sesuai: diharapkan {EMBEDDING_DIM}, diterima {len(values)}"
-                            )
-                        results.append(values)
+                    batch_vectors = _parse_embed_response(
+                        data,
+                        expected_count=len(batch),
+                        dim=dim,
+                    )
+                    results.extend(batch_vectors)
                     break
-                except httpx.HTTPError as exc:
+
+                except httpx.TransportError as exc:
                     if attempt == max_retries - 1:
                         raise RuntimeError(
-                            f"Gagal memanggil API embedding Gemini setelah {max_retries} percobaan: {exc!s}"
+                            f"Gagal terhubung ke API embedding setelah {max_retries} percobaan: {exc!s}"
                         ) from exc
+                    logger.warning(
+                        "Gangguan koneksi Embedding API (%s). Menunggu %.1f detik (percobaan %d/%d)...",
+                        type(exc).__name__,
+                        delay,
+                        attempt + 1,
+                        max_retries,
+                    )
                     await asyncio.sleep(delay)
                     delay *= 2
+                except httpx.HTTPStatusError as exc:
+                    raise RuntimeError(
+                        f"Gagal memanggil API embedding setelah {max_retries} percobaan: HTTP {exc.response.status_code}"
+                    ) from exc
 
             # Jeda kecil antar batch untuk mencegah spike kuota rate-limit
             if i + batch_size < len(texts):

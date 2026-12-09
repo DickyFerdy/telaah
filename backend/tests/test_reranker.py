@@ -1,7 +1,7 @@
 import uuid
 
 import pytest
-from app.core.config import settings
+from app.core.config import VERTEX_AI_BASE_URL, settings
 from app.retrieval.reranker import rerank_chunks
 from app.retrieval.vector import RetrievedChunk
 from httpx import Request, Response
@@ -47,7 +47,10 @@ async def test_rerank_chunks_fallback_lexical(monkeypatch: pytest.MonkeyPatch) -
 
 @pytest.mark.asyncio
 async def test_rerank_chunks_gemini_mock(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(settings, "gemini_api_key", "mock-gemini-key")
+    monkeypatch.setattr(settings, "gemini_api_key", "AQ.test-vertex-key")
+    monkeypatch.setattr(settings, "environment", "development")
+    monkeypatch.setattr(settings, "gemini_provider", "vertex_ai")
+    monkeypatch.setattr(settings, "gemini_rerank_model", "gemini-2.5-flash")
 
     chunks = [
         make_chunk("Alpha chunk"),
@@ -55,7 +58,6 @@ async def test_rerank_chunks_gemini_mock(monkeypatch: pytest.MonkeyPatch) -> Non
         make_chunk("Gamma chunk"),
     ]
 
-    # Mock response Gemini mengembalikan indeks [2, 0] (Gamma lalu Alpha)
     mock_payload = {
         "candidates": [
             {
@@ -65,8 +67,12 @@ async def test_rerank_chunks_gemini_mock(monkeypatch: pytest.MonkeyPatch) -> Non
             }
         ]
     }
+    captured: dict[str, object] = {}
 
     async def mock_post(self, url, *args, **kwargs):
+        captured["url"] = str(url)
+        captured["headers"] = kwargs.get("headers", {})
+        captured["json"] = kwargs.get("json", {})
         req = Request("POST", str(url))
         return Response(200, json=mock_payload, request=req)
 
@@ -76,3 +82,50 @@ async def test_rerank_chunks_gemini_mock(monkeypatch: pytest.MonkeyPatch) -> Non
     assert len(res) == 2
     assert res[0].text == "Gamma chunk"
     assert res[1].text == "Alpha chunk"
+    assert captured["url"] == f"{VERTEX_AI_BASE_URL}/gemini-2.5-flash:generateContent"
+    assert captured["headers"] == {
+        "Content-Type": "application/json",
+        "x-goog-api-key": "AQ.test-vertex-key",
+    }
+    assert captured["json"]["contents"][0]["role"] == "user"
+
+
+@pytest.mark.asyncio
+async def test_rerank_chunks_retry_on_429_then_success(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "gemini_api_key", "AQ.test-vertex-key")
+    monkeypatch.setattr(settings, "environment", "development")
+    monkeypatch.setattr(settings, "gemini_provider", "vertex_ai")
+    monkeypatch.setattr(settings, "gemini_rerank_model", "gemini-2.5-flash")
+
+    async def no_sleep(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr("app.retrieval.reranker.asyncio.sleep", no_sleep)
+
+    chunks = [
+        make_chunk("Alpha chunk"),
+        make_chunk("Beta chunk"),
+        make_chunk("Gamma chunk"),
+    ]
+
+    attempts = 0
+
+    async def mock_post(self, url, *args, **kwargs):
+        nonlocal attempts
+        attempts += 1
+        req = Request("POST", str(url))
+        if attempts == 1:
+            return Response(429, json={"error": {"message": "rate limit"}}, request=req)
+        return Response(
+            200,
+            json={"candidates": [{"content": {"parts": [{"text": "[1, 2]"}]}}]},
+            request=req,
+        )
+
+    monkeypatch.setattr("httpx.AsyncClient.post", mock_post)
+
+    res = await rerank_chunks("test query", chunks, top_n=2)
+    assert attempts == 2
+    assert [c.text for c in res] == ["Beta chunk", "Gamma chunk"]

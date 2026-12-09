@@ -11,26 +11,102 @@ from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
-GEMINI_CHAT_MODEL = "gemini-1.5-flash"
-GEMINI_STREAM_URL = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_CHAT_MODEL}:streamGenerateContent"
-GEMINI_GENERATE_URL = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_CHAT_MODEL}:generateContent"
+RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+
+
+def _build_headers(api_key: str) -> dict[str, str]:
+    """Menyusun header autentikasi Vertex AI / AI Studio."""
+    return {
+        "Content-Type": "application/json",
+        "x-goog-api-key": api_key,
+    }
+
+
+def _build_generate_payload(
+    prompt: str,
+    system_instruction: str,
+    generation_config: dict[str, Any],
+) -> dict[str, Any]:
+    """Menyusun payload generateContent yang kompatibel dengan Vertex AI & AI Studio."""
+    return {
+        "contents": [
+            {
+                "role": "user",
+                "parts": [{"text": prompt}],
+            }
+        ],
+        "systemInstruction": {
+            "parts": [{"text": system_instruction}],
+        },
+        "generationConfig": generation_config,
+    }
+
+
+async def _post_json_with_retry(
+    url: str,
+    payload: dict[str, Any],
+    headers: dict[str, str],
+    timeout: float,
+    max_retries: int = 3,
+    initial_delay: float = 1.0,
+) -> dict[str, Any]:
+    """Mengirim POST JSON dengan exponential backoff untuk HTTP 429/5xx dan transport error."""
+    delay = initial_delay
+
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        for attempt in range(max_retries):
+            try:
+                response = await client.post(url, json=payload, headers=headers)
+
+                if response.status_code in RETRYABLE_STATUS_CODES:
+                    if attempt == max_retries - 1:
+                        response.raise_for_status()
+                    logger.warning(
+                        "LLM API mengembalikan HTTP %s. Menunggu %.1f detik (percobaan %d/%d)...",
+                        response.status_code,
+                        delay,
+                        attempt + 1,
+                        max_retries,
+                    )
+                    await asyncio.sleep(delay)
+                    delay *= 2
+                    continue
+
+                response.raise_for_status()
+                return response.json()
+
+            except httpx.TransportError as exc:
+                if attempt == max_retries - 1:
+                    raise
+                logger.warning(
+                    "Gangguan koneksi LLM API (%s). Menunggu %.1f detik (percobaan %d/%d)...",
+                    type(exc).__name__,
+                    delay,
+                    attempt + 1,
+                    max_retries,
+                )
+                await asyncio.sleep(delay)
+                delay *= 2
+
+    raise RuntimeError("Gagal memanggil LLM API setelah retry maksimal.")
 
 
 async def stream_generate_answer(
     prompt: str,
     system_instruction: str,
     timeout: float = 30.0,
+    max_retries: int = 3,
+    initial_delay: float = 1.0,
 ) -> AsyncGenerator[str, None]:
     """
-    Menghasilkan streaming token jawaban dari Gemini API menggunakan Server-Sent Events.
-    Jika GEMINI_API_KEY tidak disetel (mode testing/offline), menghasilkan streaming sintetis.
+    Menghasilkan streaming token jawaban dari Vertex AI / Gemini API menggunakan SSE.
+    Jika dalam mode testing (`ENVIRONMENT=testing`) atau API key kosong, menghasilkan streaming sintetis.
     """
     api_key = settings.gemini_api_key.strip()
 
-    # Fallback mode pengujian offline / key dummy
-    if not api_key or api_key.startswith("AQ.") or settings.environment == "testing":
+    if not api_key or settings.environment == "testing":
         logger.warning(
-            "GEMINI_API_KEY tidak disetel atau dummy key. Menggunakan streaming jawaban sintetis."
+            "Mode testing atau GEMINI_API_KEY kosong. Menggunakan streaming jawaban sintetis."
         )
         sample_response = (
             "Berdasarkan paper yang diunggah, metode yang digunakan menggabungkan "
@@ -42,45 +118,81 @@ async def stream_generate_answer(
             yield word + " "
         return
 
-    payload = {
-        "contents": [{"parts": [{"text": prompt}]}],
-        "systemInstruction": {"parts": [{"text": system_instruction}]},
-        "generationConfig": {
+    payload = _build_generate_payload(
+        prompt=prompt,
+        system_instruction=system_instruction,
+        generation_config={
             "temperature": 0.2,
             "maxOutputTokens": 1024,
         },
-    }
+    )
+    headers = _build_headers(api_key)
+    url = f"{settings.build_gemini_model_url(settings.gemini_chat_model, 'streamGenerateContent')}?alt=sse"
+    delay = initial_delay
+    yielded_any = False
 
-    url = f"{GEMINI_STREAM_URL}?alt=sse&key={api_key}"
-
-    async with httpx.AsyncClient(timeout=timeout) as client, client.stream(
-        "POST",
-        url,
-        json=payload,
-        headers={"Content-Type": "application/json"},
-    ) as response:
-        response.raise_for_status()
-
-        async for line in response.aiter_lines():
-            line = line.strip()
-            if not line or not line.startswith("data: "):
-                continue
-
-            data_str = line[len("data: ") :].strip()
-            if data_str == "[DONE]":
-                break
-
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        for attempt in range(max_retries):
             try:
-                data = json.loads(data_str)
-                candidates = data.get("candidates", [])
-                if candidates and "content" in candidates[0]:
-                    parts = candidates[0]["content"].get("parts", [])
-                    for part in parts:
-                        text_piece = part.get("text", "")
-                        if text_piece:
-                            yield text_piece
-            except json.JSONDecodeError:
-                continue
+                async with client.stream(
+                    "POST",
+                    url,
+                    json=payload,
+                    headers=headers,
+                ) as response:
+                    if (
+                        response.status_code in RETRYABLE_STATUS_CODES
+                        and not yielded_any
+                        and attempt < max_retries - 1
+                    ):
+                        logger.warning(
+                            "Streaming LLM mengembalikan HTTP %s. Menunggu %.1f detik (percobaan %d/%d)...",
+                            response.status_code,
+                            delay,
+                            attempt + 1,
+                            max_retries,
+                        )
+                        await asyncio.sleep(delay)
+                        delay *= 2
+                        continue
+
+                    response.raise_for_status()
+
+                    async for line in response.aiter_lines():
+                        line = line.strip()
+                        if not line or not line.startswith("data: "):
+                            continue
+
+                        data_str = line[len("data: ") :].strip()
+                        if data_str == "[DONE]":
+                            break
+
+                        try:
+                            data = json.loads(data_str)
+                            candidates = data.get("candidates", [])
+                            if candidates and "content" in candidates[0]:
+                                parts = candidates[0]["content"].get("parts", [])
+                                for part in parts:
+                                    text_piece = part.get("text", "")
+                                    if text_piece:
+                                        yielded_any = True
+                                        yield text_piece
+                        except json.JSONDecodeError:
+                            continue
+                    return
+
+            except httpx.TransportError as exc:
+                if yielded_any or attempt == max_retries - 1:
+                    raise
+                logger.warning(
+                    "Gangguan koneksi streaming LLM (%s). Menunggu %.1f detik (percobaan %d/%d)...",
+                    type(exc).__name__,
+                    delay,
+                    attempt + 1,
+                    max_retries,
+                )
+                await asyncio.sleep(delay)
+                delay *= 2
 
 
 async def generate_structured_json(
@@ -89,15 +201,14 @@ async def generate_structured_json(
     timeout: float = 30.0,
 ) -> dict[str, Any]:
     """
-    Menghasilkan respons terstruktur JSON dari Gemini API menggunakan responseMimeType='application/json'.
-    Jika GEMINI_API_KEY tidak disetel (mode testing/offline), mengembalikan data ringkasan terstruktur sintetis.
+    Menghasilkan respons terstruktur JSON dari Vertex AI / Gemini API menggunakan responseMimeType='application/json'.
+    Jika dalam mode testing (`ENVIRONMENT=testing`) atau API key kosong, mengembalikan JSON sintetis.
     """
     api_key = settings.gemini_api_key.strip()
 
-    # Fallback mode pengujian offline / key dummy
-    if not api_key or api_key.startswith("AQ.") or settings.environment == "testing":
+    if not api_key or settings.environment == "testing":
         logger.warning(
-            "GEMINI_API_KEY tidak disetel atau dummy key. Menggunakan JSON ringkasan terstruktur sintetis."
+            "Mode testing atau GEMINI_API_KEY kosong. Menggunakan JSON ringkasan terstruktur sintetis."
         )
         return {
             "tldr": (
@@ -127,48 +238,44 @@ async def generate_structured_json(
             ),
         }
 
-    payload = {
-        "contents": [{"parts": [{"text": prompt}]}],
-        "systemInstruction": {"parts": [{"text": system_instruction}]},
-        "generationConfig": {
+    payload = _build_generate_payload(
+        prompt=prompt,
+        system_instruction=system_instruction,
+        generation_config={
             "temperature": 0.1,
             "responseMimeType": "application/json",
             "maxOutputTokens": 2048,
         },
-    }
+    )
+    url = settings.build_gemini_model_url(settings.gemini_chat_model, "generateContent")
+    data = await _post_json_with_retry(
+        url=url,
+        payload=payload,
+        headers=_build_headers(api_key),
+        timeout=timeout,
+    )
 
-    url = f"{GEMINI_GENERATE_URL}?key={api_key}"
+    candidates = data.get("candidates", [])
+    if not candidates or "content" not in candidates[0]:
+        raise ValueError("Respons Gemini tidak memuat kandidat teks.")
 
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        response = await client.post(
-            url,
-            json=payload,
-            headers={"Content-Type": "application/json"},
-        )
-        response.raise_for_status()
-        data = response.json()
+    parts = candidates[0]["content"].get("parts", [])
+    raw_text = "".join(p.get("text", "") for p in parts).strip()
 
-        candidates = data.get("candidates", [])
-        if not candidates or "content" not in candidates[0]:
-            raise ValueError("Respons Gemini tidak memuat kandidat teks.")
+    # Bersihkan format pembungkus markdown ```json ... ``` jika model menyertakannya
+    cleaned_text = re.sub(
+        r"^```(?:json)?\s*", "", raw_text, flags=re.IGNORECASE
+    )
+    cleaned_text = re.sub(r"\s*```$", "", cleaned_text).strip()
 
-        parts = candidates[0]["content"].get("parts", [])
-        raw_text = "".join(p.get("text", "") for p in parts).strip()
-
-        # Bersihkan format pembungkus markdown ```json ... ``` jika model menyertakannya
-        cleaned_text = re.sub(
-            r"^```(?:json)?\s*", "", raw_text, flags=re.IGNORECASE
-        )
-        cleaned_text = re.sub(r"\s*```$", "", cleaned_text).strip()
-
-        try:
-            parsed_json = json.loads(cleaned_text)
-            if not isinstance(parsed_json, dict):
-                raise TypeError("Format JSON hasil generasi bukan merupakan objek (dict).")
-            return parsed_json
-        except json.JSONDecodeError as err:
-            logger.error("Gagal mendecode JSON dari Gemini: %s", raw_text)
-            raise ValueError(f"Output model bukan JSON yang valid: {err}") from err
+    try:
+        parsed_json = json.loads(cleaned_text)
+        if not isinstance(parsed_json, dict):
+            raise TypeError("Format JSON hasil generasi bukan merupakan objek (dict).")
+        return parsed_json
+    except json.JSONDecodeError as err:
+        logger.error("Gagal mendecode JSON dari Gemini: %s", raw_text)
+        raise ValueError(f"Output model bukan JSON yang valid: {err}") from err
 
 
 async def generate_text_answer(
@@ -177,46 +284,39 @@ async def generate_text_answer(
     timeout: float = 30.0,
 ) -> str:
     """
-    Menghasilkan respons teks non-streaming tunggal dari Gemini API.
-    Jika GEMINI_API_KEY tidak disetel (mode testing/offline), mengembalikan teks sintetis.
+    Menghasilkan respons teks non-streaming tunggal dari Vertex AI / Gemini API.
+    Jika dalam mode testing (`ENVIRONMENT=testing`) atau API key kosong, mengembalikan teks sintetis.
     """
     api_key = settings.gemini_api_key.strip()
 
-    # Fallback mode pengujian offline / key dummy
-    if not api_key or api_key.startswith("AQ.") or settings.environment == "testing":
+    if not api_key or settings.environment == "testing":
         logger.warning(
-            "GEMINI_API_KEY tidak disetel atau dummy key. Menggunakan teks penjelasan sintetis."
+            "Mode testing atau GEMINI_API_KEY kosong. Menggunakan teks penjelasan sintetis."
         )
         return (
             "Istilah ini mengacu pada konsep fundamental dalam komputasi dan arsitektur model, "
             "yang berfungsi mengoptimalkan representasi fitur secara efisien dan terukur."
         )
 
-    payload = {
-        "contents": [{"parts": [{"text": prompt}]}],
-        "systemInstruction": {"parts": [{"text": system_instruction}]},
-        "generationConfig": {
+    payload = _build_generate_payload(
+        prompt=prompt,
+        system_instruction=system_instruction,
+        generation_config={
             "temperature": 0.2,
             "maxOutputTokens": 512,
         },
-    }
+    )
+    url = settings.build_gemini_model_url(settings.gemini_chat_model, "generateContent")
+    data = await _post_json_with_retry(
+        url=url,
+        payload=payload,
+        headers=_build_headers(api_key),
+        timeout=timeout,
+    )
 
-    url = f"{GEMINI_GENERATE_URL}?key={api_key}"
+    candidates = data.get("candidates", [])
+    if not candidates or "content" not in candidates[0]:
+        raise ValueError("Respons Gemini tidak memuat kandidat teks.")
 
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        response = await client.post(
-            url,
-            json=payload,
-            headers={"Content-Type": "application/json"},
-        )
-        response.raise_for_status()
-        data = response.json()
-
-        candidates = data.get("candidates", [])
-        if not candidates or "content" not in candidates[0]:
-            raise ValueError("Respons Gemini tidak memuat kandidat teks.")
-
-        parts = candidates[0]["content"].get("parts", [])
-        return "".join(p.get("text", "") for p in parts).strip()
-
-
+    parts = candidates[0]["content"].get("parts", [])
+    return "".join(p.get("text", "") for p in parts).strip()
