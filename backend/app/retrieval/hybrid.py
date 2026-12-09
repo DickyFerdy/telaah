@@ -63,6 +63,7 @@ async def search_hybrid(
     db: AsyncSession,
     top_k: int = 5,
     candidates_limit: int = 20,
+    keyword_query: str | None = None,
 ) -> list[RetrievedChunk]:
     """
     Melakukan pencarian hibrida menggabungkan:
@@ -76,12 +77,14 @@ async def search_hybrid(
     if not cleaned_query:
         return []
 
+    cleaned_keyword_query = (keyword_query or cleaned_query).strip() or cleaned_query
+
     # Jalankan kedua pencarian secara simultan
     vector_task = search_vector(
         cleaned_query, paper_id=paper_id, db=db, top_k=candidates_limit
     )
     keyword_task = search_keyword(
-        cleaned_query, paper_id=paper_id, db=db, top_k=candidates_limit
+        cleaned_keyword_query, paper_id=paper_id, db=db, top_k=candidates_limit
     )
 
     vector_results, keyword_results = await asyncio.gather(

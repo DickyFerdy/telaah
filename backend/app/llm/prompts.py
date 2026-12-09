@@ -148,3 +148,43 @@ def build_explain_term_prompt(
         f"Penjelasan singkat dan padat (2-3 kalimat):"
     )
     return prompt
+
+
+QUERY_REWRITE_PROMPT_VERSION = "query-rewrite-v1"
+
+QUERY_REWRITE_SYSTEM_PROMPT_V1 = """Kamu adalah modul reformulasi kueri untuk sistem pencarian paper ilmiah.
+Berdasarkan riwayat percakapan singkat dan pertanyaan terbaru pengguna, hasilkan JSON dengan dua kunci:
+1. "standalone_query": Pertanyaan lengkap yang berdiri sendiri tanpa kata ganti ambigu (gunakan bahasa asli pertanyaan pengguna).
+2. "english_keywords": Daftar 3-6 kata kunci atau frasa teknis paling penting dalam Bahasa Inggris untuk pencarian teks pada paper ilmiah berbahasa Inggris.
+
+Aturan:
+- Jangan menjawab pertanyaannya; cukup reformulasi kueri dan ekstrak kata kunci.
+- Jika pertanyaan tidak bergantung pada riwayat, pertahankan maknanya secara akurat pada "standalone_query".
+- Kembalikan HANYA JSON valid dengan format:
+  {"standalone_query": "...", "english_keywords": ["...", "..."]}"""
+
+
+def build_query_rewrite_prompt(
+    query: str,
+    conversation_history: list[dict[str, str]] | None = None,
+) -> str:
+    """Menyusun prompt reformulasi kueri dari riwayat singkat dan pertanyaan terbaru."""
+    history_text = ""
+    if conversation_history:
+        recent_history = conversation_history[-4:]
+        history_lines = []
+        for msg in recent_history:
+            role = "Pengguna" if msg.get("role") == "user" else "Asisten"
+            content = msg.get("content", "").strip().replace("\n", " ")
+            if content:
+                history_lines.append(f"{role}: {content}")
+        if history_lines:
+            history_text = (
+                "Riwayat percakapan sebelumnya:\n" + "\n".join(history_lines) + "\n\n"
+            )
+
+    return (
+        f"{history_text}"
+        f"Pertanyaan Terbaru Pengguna: {query.strip()}\n\n"
+        f"Output JSON:"
+    )

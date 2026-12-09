@@ -19,6 +19,7 @@ from app.llm.client import stream_generate_answer
 from app.llm.not_found import NOT_FOUND_DEFAULT_MESSAGE, is_not_found_response
 from app.llm.prompts import SYSTEM_PROMPT_V1, build_qa_prompt
 from app.retrieval.hybrid import search_hybrid
+from app.retrieval.query_rewrite import rewrite_query
 from app.schemas.chat import ChatRequest, ConversationResponse, MessageResponse
 
 logger = logging.getLogger(__name__)
@@ -80,21 +81,29 @@ async def chat_with_paper(
     db.add(user_msg)
     await db.commit()
 
-    # 4. Ambil riwayat percakapan sebelumnya untuk konteks
+    # 4. Ambil riwayat percakapan sebelumnya untuk konteks (kecualikan pesan user saat ini)
     history_rows = await db.scalars(
         select(Message)
-        .where(Message.conversation_id == conv_id)
+        .where(
+            Message.conversation_id == conv_id,
+            Message.id != user_msg.id,
+        )
         .order_by(Message.created_at.asc())
     )
     history = [{"role": m.role, "content": m.content} for m in history_rows.all()]
 
-    # 5. Retrieval kandidat teks relevan menggunakan Hybrid Search & Reranking
+    # 5. Reformulasi kueri kontekstual & retrieval hibrida
     try:
-        retrieved_chunks = await search_hybrid(
+        rewritten = await rewrite_query(
             query=payload.message,
+            conversation_history=history,
+        )
+        retrieved_chunks = await search_hybrid(
+            query=rewritten.standalone_query,
             paper_id=paper_id,
             db=db,
             top_k=5,
+            keyword_query=rewritten.keyword_query,
         )
     except AIServiceError as exc:
         logger.warning("Layanan AI gagal saat retrieval chat: %s", exc.user_message)
