@@ -1,9 +1,15 @@
 import io
+import json
 import uuid
 
 import pytest
 from app.core.config import settings
+from app.db.models import Chunk
+from app.retrieval.vector import RetrievedChunk
 from httpx import AsyncClient
+from sqlalchemy import func
+
+from tests.conftest import test_async_session_maker as session_maker
 
 
 async def get_auth_token(client: AsyncClient) -> str:
@@ -140,4 +146,80 @@ async def test_conversation_history_lifecycle(
         headers={"Authorization": f"Bearer {token}"},
     )
     assert list_res3.json() == []
+
+
+@pytest.mark.asyncio
+async def test_chat_records_tokens_and_latency_in_messages(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = await get_auth_token(client)
+
+    upload_res = await client.post(
+        "/papers",
+        headers={"Authorization": f"Bearer {token}"},
+        files={"file": ("obs.pdf", io.BytesIO(b"%PDF-1.4 obs test"), "application/pdf")},
+    )
+    assert upload_res.status_code == 201
+    paper_id = upload_res.json()["id"]
+
+    # Tambahkan 1 chunk agar masuk jalur normal streaming
+    async with session_maker() as db:
+        db.add(
+            Chunk(
+                id=uuid.uuid4(),
+                paper_id=uuid.UUID(paper_id),
+                section="abstract",
+                page_start=1,
+                page_end=1,
+                text="Transformer achieves 28.4 BLEU on WMT 2014.",
+                bbox={"boxes": [], "bounds": [0, 0, 100, 100]},
+                tsv=func.to_tsvector("english", "Transformer achieves 28.4 BLEU on WMT 2014."),
+                token_count=10,
+            )
+        )
+        await db.commit()
+
+    async def fake_search(*args, **kwargs):
+        return [
+            RetrievedChunk(
+                chunk_id=uuid.uuid4(),
+                paper_id=uuid.UUID(paper_id),
+                section="abstract",
+                page_start=1,
+                page_end=1,
+                text="Transformer achieves 28.4 BLEU on WMT 2014.",
+                bbox={},
+                similarity_score=0.9,
+            )
+        ]
+
+    monkeypatch.setattr("app.api.chat.search_hybrid", fake_search)
+
+    chat_res = await client.post(
+        f"/papers/{paper_id}/chat",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"message": "Berapa skor BLEU Transformer?"},
+    )
+    assert chat_res.status_code == 200
+
+    done_line = next(
+        ln
+        for ln in chat_res.text.splitlines()
+        if ln.startswith("data: ") and '"message_id"' in ln
+    )
+    done_payload = json.loads(done_line.removeprefix("data: "))
+    assert done_payload["input_tokens"] > 0
+    assert done_payload["output_tokens"] > 0
+    assert done_payload["latency_ms"] >= 1
+
+    conv_id = done_payload["conversation_id"]
+    msgs_res = await client.get(
+        f"/papers/{paper_id}/chat/conversations/{conv_id}/messages",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert msgs_res.status_code == 200
+    assistant_msg = next(m for m in msgs_res.json() if m["role"] == "assistant")
+    assert assistant_msg["input_tokens"] > 0
+    assert assistant_msg["output_tokens"] > 0
+    assert assistant_msg["latency_ms"] >= 1
 

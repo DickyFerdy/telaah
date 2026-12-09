@@ -70,24 +70,27 @@ async def test_stream_generate_answer_vertex_ai_and_retry(
             return _MockStreamContext(_MockStreamResponse(429, [], str(url)))
 
         sse_lines = [
-            'data: {"candidates": [{"content": {"parts": [{"text": "Halo "}]}}]}',
-            'data: {"candidates": [{"content": {"parts": [{"text": "dunia [1]."}]}}]}',
+            'data: {"candidates": [{"content": {"parts": [{"text": "Halo "}]}}], "usageMetadata": {"promptTokenCount": 42, "candidatesTokenCount": 3}}',
+            'data: {"candidates": [{"content": {"parts": [{"text": "dunia [1]."}]}}], "usageMetadata": {"promptTokenCount": 42, "candidatesTokenCount": 7}}',
             "data: [DONE]",
         ]
         return _MockStreamContext(_MockStreamResponse(200, sse_lines, str(url)))
 
     monkeypatch.setattr("httpx.AsyncClient.stream", mock_stream)
 
+    usage_out: dict[str, int] = {}
     tokens = [
         token
         async for token in stream_generate_answer(
             prompt="Apa inti paper ini?",
             system_instruction="Jawab berdasarkan konteks.",
+            usage_out=usage_out,
         )
     ]
 
     assert attempts == 2
     assert "".join(tokens) == "Halo dunia [1]."
+    assert usage_out == {"input_tokens": 42, "output_tokens": 7}
     assert (
         captured["url"]
         == f"{VERTEX_AI_BASE_URL}/gemini-2.5-flash:streamGenerateContent?alt=sse"

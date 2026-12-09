@@ -119,6 +119,7 @@ async def stream_generate_answer(
     timeout: float = 30.0,
     max_retries: int = 3,
     initial_delay: float = 1.0,
+    usage_out: dict[str, int] | None = None,
 ) -> AsyncGenerator[str, None]:
     """
     Menghasilkan streaming token jawaban dari Vertex AI / Gemini API menggunakan SSE.
@@ -196,6 +197,16 @@ async def stream_generate_answer(
 
                         try:
                             data = json.loads(data_str)
+                            if usage_out is not None and isinstance(
+                                data.get("usageMetadata"), dict
+                            ):
+                                usage = data["usageMetadata"]
+                                if isinstance(usage.get("promptTokenCount"), int):
+                                    usage_out["input_tokens"] = usage["promptTokenCount"]
+                                if isinstance(usage.get("candidatesTokenCount"), int):
+                                    usage_out["output_tokens"] = usage[
+                                        "candidatesTokenCount"
+                                    ]
                             candidates = data.get("candidates", [])
                             if candidates and "content" in candidates[0]:
                                 parts = candidates[0]["content"].get("parts", [])

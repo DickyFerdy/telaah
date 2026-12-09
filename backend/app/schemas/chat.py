@@ -27,6 +27,9 @@ class MessageResponse(BaseModel):
     role: str
     content: str
     citations: list[dict[str, Any]] | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    latency_ms: int | None = None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
