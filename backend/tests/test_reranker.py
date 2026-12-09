@@ -30,7 +30,8 @@ async def test_rerank_chunks_few_items() -> None:
 
 @pytest.mark.asyncio
 async def test_rerank_chunks_fallback_lexical(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Set api key kosong -> menguji fallback leksikal
+    # Set mode testing -> menguji fallback leksikal
+    monkeypatch.setattr(settings, "environment", "testing")
     monkeypatch.setattr(settings, "gemini_api_key", "")
 
     chunks = [

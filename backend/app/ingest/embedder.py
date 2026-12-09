@@ -6,6 +6,12 @@ from typing import Any, Literal
 
 import httpx
 
+from app.core.ai_errors import (
+    AIServiceError,
+    build_ai_http_error,
+    build_ai_network_error,
+    missing_api_key_error,
+)
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -121,18 +127,19 @@ async def embed(
     - Mendukung Vertex AI (`:predict`) maupun Google AI Studio (`:batchEmbedContents`).
     - Autentikasi via header `x-goog-api-key` (aman dari kebocoran kunci di log URL).
     - Batching otomatis dan exponential backoff untuk HTTP 429 / 5xx / transport error.
-    - Fallback sintetis hanya jika API key kosong atau `ENVIRONMENT=testing`.
+    - Fallback sintetis hanya aktif saat `ENVIRONMENT=testing`.
     """
     if not texts:
         return []
 
     dim = settings.gemini_embedding_dim
-    api_key = settings.gemini_api_key.strip()
-    if not api_key or settings.environment == "testing":
-        logger.warning(
-            "Mode testing atau GEMINI_API_KEY kosong. Menggunakan synthetic embeddings."
-        )
+    if settings.environment == "testing":
+        logger.debug("Mode testing aktif. Menggunakan synthetic embeddings.")
         return [_generate_synthetic_embedding(t, dim) for t in texts]
+
+    api_key = settings.gemini_api_key.strip()
+    if not api_key:
+        raise missing_api_key_error()
 
     headers = {
         "Content-Type": "application/json",
@@ -152,7 +159,11 @@ async def embed(
 
                     if resp.status_code in RETRYABLE_STATUS_CODES:
                         if attempt == max_retries - 1:
-                            resp.raise_for_status()
+                            raise build_ai_http_error(
+                                resp.status_code,
+                                settings.gemini_provider,
+                                settings.gemini_embedding_model,
+                            )
                         logger.warning(
                             "Embedding API mengembalikan HTTP %s. Menunggu %.1f detik (percobaan %d/%d)...",
                             resp.status_code,
@@ -165,9 +176,10 @@ async def embed(
                         continue
 
                     if resp.status_code >= 400:
-                        error_detail = resp.text[:300].strip()
-                        raise RuntimeError(
-                            f"Embedding API gagal dengan HTTP {resp.status_code}: {error_detail}"
+                        raise build_ai_http_error(
+                            resp.status_code,
+                            settings.gemini_provider,
+                            settings.gemini_embedding_model,
                         )
 
                     data = resp.json()
@@ -179,11 +191,11 @@ async def embed(
                     results.extend(batch_vectors)
                     break
 
+                except AIServiceError:
+                    raise
                 except httpx.TransportError as exc:
                     if attempt == max_retries - 1:
-                        raise RuntimeError(
-                            f"Gagal terhubung ke API embedding setelah {max_retries} percobaan: {exc!s}"
-                        ) from exc
+                        raise build_ai_network_error(exc) from exc
                     logger.warning(
                         "Gangguan koneksi Embedding API (%s). Menunggu %.1f detik (percobaan %d/%d)...",
                         type(exc).__name__,
@@ -193,10 +205,6 @@ async def embed(
                     )
                     await asyncio.sleep(delay)
                     delay *= 2
-                except httpx.HTTPStatusError as exc:
-                    raise RuntimeError(
-                        f"Gagal memanggil API embedding setelah {max_retries} percobaan: HTTP {exc.response.status_code}"
-                    ) from exc
 
             # Jeda kecil antar batch untuk mencegah spike kuota rate-limit
             if i + batch_size < len(texts):

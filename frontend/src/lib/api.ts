@@ -195,6 +195,7 @@ export interface ChatMessage {
   content: string;
   citations?: Citation[];
   not_found?: boolean;
+  isError?: boolean;
   context_chunks?: RetrievedContextChunk[];
   created_at?: string;
 }
@@ -295,6 +296,43 @@ export async function streamPaperChat(
   const decoder = new TextDecoder("utf-8");
   let buffer = "";
 
+  const processSseBlock = (evtBlock: string) => {
+    if (!evtBlock.trim()) return;
+
+    let eventType = "message";
+    let dataStr = "";
+
+    const lines = evtBlock.split("\n");
+    for (const line of lines) {
+      if (line.startsWith("event:")) {
+        eventType = line.replace("event:", "").trim();
+      } else if (line.startsWith("data:")) {
+        dataStr = line.replace("data:", "").trim();
+      }
+    }
+
+    if (!dataStr) return;
+
+    try {
+      const parsed = JSON.parse(dataStr);
+      if (eventType === "context") {
+        callbacks.onContext?.(parsed as RetrievedContextChunk[]);
+      } else if (eventType === "delta") {
+        if (parsed.delta) {
+          callbacks.onDelta?.(parsed.delta);
+        }
+      } else if (eventType === "done") {
+        callbacks.onDone?.(parsed);
+      } else if (eventType === "error") {
+        callbacks.onError?.(
+          parsed.error || "Terjadi kesalahan saat streaming jawaban"
+        );
+      }
+    } catch (err) {
+      console.error("Gagal parse SSE JSON data:", err, dataStr);
+    }
+  };
+
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -304,41 +342,12 @@ export async function streamPaperChat(
     buffer = events.pop() || "";
 
     for (const evtBlock of events) {
-      if (!evtBlock.trim()) continue;
-
-      let eventType = "message";
-      let dataStr = "";
-
-      const lines = evtBlock.split("\n");
-      for (const line of lines) {
-        if (line.startsWith("event:")) {
-          eventType = line.replace("event:", "").trim();
-        } else if (line.startsWith("data:")) {
-          dataStr = line.replace("data:", "").trim();
-        }
-      }
-
-      if (!dataStr) continue;
-
-      try {
-        const parsed = JSON.parse(dataStr);
-        if (eventType === "context") {
-          callbacks.onContext?.(parsed as RetrievedContextChunk[]);
-        } else if (eventType === "delta") {
-          if (parsed.delta) {
-            callbacks.onDelta?.(parsed.delta);
-          }
-        } else if (eventType === "done") {
-          callbacks.onDone?.(parsed);
-        } else if (eventType === "error") {
-          callbacks.onError?.(
-            parsed.error || "Terjadi kesalahan saat streaming jawaban"
-          );
-        }
-      } catch (err) {
-        console.error("Gagal parse SSE JSON data:", err, dataStr);
-      }
+      processSseBlock(evtBlock);
     }
+  }
+
+  if (buffer.trim()) {
+    processSseBlock(buffer);
   }
 }
 

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.ai_errors import AIServiceError
 from app.core.security import get_current_user
 from app.db.models import Chunk, Paper, Summary, User
 from app.db.session import get_db
@@ -172,6 +173,12 @@ async def generate_summary(
             limitations=raw_json.get("limitations", "Tidak disebutkan"),
             tldr=raw_json.get("tldr"),
         )
+    except AIServiceError as exc:
+        logger.warning("Layanan AI gagal saat membuat ringkasan: %s", exc.user_message)
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=exc.user_message,
+        ) from exc
     except Exception as err:
         logger.exception("Gagal menghasilkan ringkasan terstruktur dari LLM")
         raise HTTPException(

@@ -9,6 +9,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.ai_errors import AIServiceError
 from app.core.rate_limit import rate_limit_chat
 from app.core.security import get_current_user
 from app.db.models import Conversation, Message, Paper, User
@@ -88,12 +89,19 @@ async def chat_with_paper(
     history = [{"role": m.role, "content": m.content} for m in history_rows.all()]
 
     # 5. Retrieval kandidat teks relevan menggunakan Hybrid Search & Reranking
-    retrieved_chunks = await search_hybrid(
-        query=payload.message,
-        paper_id=paper_id,
-        db=db,
-        top_k=5,
-    )
+    try:
+        retrieved_chunks = await search_hybrid(
+            query=payload.message,
+            paper_id=paper_id,
+            db=db,
+            top_k=5,
+        )
+    except AIServiceError as exc:
+        logger.warning("Layanan AI gagal saat retrieval chat: %s", exc.user_message)
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=exc.user_message,
+        ) from exc
 
     # 6. Susun payload context event untuk SSE
     context_data = [
@@ -175,9 +183,16 @@ async def chat_with_paper(
                 f"event: done\ndata: {json.dumps({'message_id': msg_id, 'conversation_id': str(conv_id), 'citations': validated_citations, 'not_found': not_found})}\n\n"
             )
 
-        except Exception as exc:
+        except AIServiceError as exc:
+            logger.warning("Layanan AI gagal saat streaming chat: %s", exc.user_message)
+            yield (
+                f"event: error\ndata: {json.dumps({'error': exc.user_message, 'code': exc.code})}\n\n"
+            )
+        except Exception:
             logger.exception("Gagal menghasilkan streaming jawaban chat.")
-            yield f"event: error\ndata: {json.dumps({'error': str(exc)})}\n\n"
+            yield (
+                f"event: error\ndata: {json.dumps({'error': 'Terjadi kesalahan internal saat menghasilkan jawaban. Silakan coba lagi.', 'code': 'internal_error'})}\n\n"
+            )
 
     resp_headers = {
         "Cache-Control": "no-cache",

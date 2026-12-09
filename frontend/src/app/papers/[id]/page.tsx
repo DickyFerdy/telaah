@@ -45,10 +45,11 @@ function PaperWorkspaceContent() {
   // Tab state (Chat vs Summary)
   const [activeTab, setActiveTab] = useState<"chat" | "summary">("chat");
 
-  // Summary state
+  // Summary & Chat error state
   const [summary, setSummary] = useState<SummaryResponse | null>(null);
   const [isGeneratingSummary, setIsGeneratingSummary] = useState(false);
   const [summaryError, setSummaryError] = useState<string | null>(null);
+  const [chatError, setChatError] = useState<string | null>(null);
 
   // Term explainer state (fitur seleksi teks)
   const [selectedTerm, setSelectedTerm] = useState<string>("");
@@ -242,6 +243,7 @@ function PaperWorkspaceContent() {
     setCurrentConversationId(null);
     setMessages([]);
     setSelectedCitation(null);
+    setChatError(null);
     setShowHistoryDropdown(false);
   };
 
@@ -251,6 +253,7 @@ function PaperWorkspaceContent() {
       return;
     }
     setIsLoadingHistory(true);
+    setChatError(null);
     setShowHistoryDropdown(false);
     try {
       const msgs = await getConversationMessages(paperId, convId);
@@ -290,6 +293,7 @@ function PaperWorkspaceContent() {
     const query = (textToSend ?? inputQuery).trim();
     if (!query || isStreaming || !paperId) return;
 
+    setChatError(null);
     setInputQuery("");
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
@@ -362,14 +366,14 @@ function PaperWorkspaceContent() {
             );
           },
           onError: (errMsg) => {
+            setChatError(errMsg);
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === assistantMessageId
                   ? {
                       ...m,
-                      content:
-                        m.content +
-                        `\n\n⚠️ Terjadi kesalahan: ${errMsg}`,
+                      isError: true,
+                      content: m.content ? `${m.content}\n\n${errMsg}` : errMsg,
                     }
                   : m
               )
@@ -384,14 +388,14 @@ function PaperWorkspaceContent() {
         console.log("Streaming chat dibatalkan oleh pengguna.");
       } else {
         const errorText = err instanceof Error ? err.message : "Gagal menghubungi server";
+        setChatError(errorText);
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantMessageId
               ? {
                   ...m,
-                  content:
-                    m.content ||
-                    `Maaf, terjadi kesalahan saat menghubungi server: ${errorText}`,
+                  isError: true,
+                  content: m.content ? `${m.content}\n\n${errorText}` : errorText,
                 }
               : m
           )
@@ -1056,9 +1060,18 @@ function PaperWorkspaceContent() {
                     className={`max-w-[92%] rounded-2xl px-4 py-3 text-xs leading-relaxed shadow-sm ${
                       msg.role === "user"
                         ? "bg-blue-600 text-white rounded-tr-none"
-                        : "bg-slate-50 text-slate-800 border border-slate-200 rounded-tl-none"
+                        : msg.isError
+                          ? "bg-rose-50 text-rose-800 border border-rose-200 rounded-tl-none"
+                          : "bg-slate-50 text-slate-800 border border-slate-200 rounded-tl-none"
                     }`}
                   >
+                    {/* Indikator Error API */}
+                    {msg.isError && (
+                      <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold text-rose-700">
+                        <span>⚠️ Gagal Memproses Permintaan</span>
+                      </div>
+                    )}
+
                     {/* Indikator "Tidak Ditemukan di Paper" */}
                     {msg.not_found && (
                       <div className="mb-2.5 flex items-center gap-2 p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px]">
@@ -1131,6 +1144,18 @@ function PaperWorkspaceContent() {
 
           {/* Kotak Input Bawah */}
           <div className="p-3 border-t border-slate-200 bg-white shrink-0">
+            {chatError && (
+              <div className="mb-2 p-2.5 text-xs bg-rose-50 border border-rose-200 text-rose-700 rounded-lg flex items-center justify-between gap-2">
+                <span>⚠️ {chatError}</span>
+                <button
+                  type="button"
+                  onClick={() => setChatError(null)}
+                  className="text-rose-400 hover:text-rose-600 text-sm font-bold shrink-0"
+                >
+                  ✕
+                </button>
+              </div>
+            )}
             {isStreaming && (
               <div className="flex items-center justify-between mb-2 px-1">
                 <span className="text-xs text-slate-500 italic">

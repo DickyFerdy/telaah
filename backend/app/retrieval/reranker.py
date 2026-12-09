@@ -5,12 +5,18 @@ from collections.abc import Sequence
 
 import httpx
 
+from app.core.ai_errors import (
+    AIServiceError,
+    build_ai_http_error,
+    missing_api_key_error,
+)
 from app.core.config import settings
 from app.retrieval.vector import RetrievedChunk
 
 logger = logging.getLogger(__name__)
 
 RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+CONFIG_ERROR_STATUS_CODES = {401, 403, 404}
 
 
 def _fallback_rerank(
@@ -18,7 +24,7 @@ def _fallback_rerank(
 ) -> list[RetrievedChunk]:
     """
     Fallback deterministik berbasis tumpang-tindih leksikal (lexical overlap)
-    dan skor kemiripan awal saat API key tidak aktif, mode testing, atau terjadi error jaringan.
+    dan skor kemiripan awal saat mode testing atau terjadi error jaringan/parsing sementara.
     """
     query_terms = set(query.lower().split())
 
@@ -46,8 +52,9 @@ async def rerank_chunks(
 
     Fitur:
     - Jika kandidat <= top_n, langsung kembalikan tanpa membebani LLM.
-    - Retry exponential backoff untuk HTTP 429 / 5xx / transport error.
-    - Fallback otomatis ke skor leksikal jika dalam mode testing, key kosong, atau respons gagal.
+    - Fallback leksikal hanya langsung aktif pada `ENVIRONMENT=testing`.
+    - Error autentikasi/model (401/403/404) atau key kosong di luar mode testing diangkat sebagai AIServiceError.
+    - Error transien (429/5xx) melakukan retry exponential backoff; jika gagal sementara, fallback ke skor leksikal.
     """
     if not chunks:
         return []
@@ -55,12 +62,13 @@ async def rerank_chunks(
     if len(chunks) <= top_n:
         return list(chunks)
 
-    api_key = settings.gemini_api_key.strip()
-    if not api_key or settings.environment == "testing":
-        logger.info(
-            "Mode testing atau GEMINI_API_KEY kosong. Menggunakan fallback reranking."
-        )
+    if settings.environment == "testing":
+        logger.debug("Mode testing aktif. Menggunakan fallback reranking leksikal.")
         return _fallback_rerank(query, chunks, top_n)
+
+    api_key = settings.gemini_api_key.strip()
+    if not api_key:
+        raise missing_api_key_error()
 
     # Siapkan prompt evaluasi relevansi
     candidates_text = ""
@@ -102,6 +110,13 @@ async def rerank_chunks(
         async with httpx.AsyncClient(timeout=timeout) as client:
             for attempt in range(max_retries):
                 resp = await client.post(url, json=payload, headers=headers)
+
+                if resp.status_code in CONFIG_ERROR_STATUS_CODES:
+                    raise build_ai_http_error(
+                        resp.status_code,
+                        settings.gemini_provider,
+                        settings.gemini_rerank_model,
+                    )
 
                 if resp.status_code in RETRYABLE_STATUS_CODES:
                     if attempt == max_retries - 1:
@@ -150,6 +165,8 @@ async def rerank_chunks(
                         return reranked[:top_n]
                 break
 
+    except AIServiceError:
+        raise
     except (httpx.HTTPError, json.JSONDecodeError, KeyError, IndexError, ValueError) as exc:
         logger.warning(
             "[Reranker] Gagal memanggil LLM reranker: %s. Menggunakan fallback reranking.",

@@ -2,6 +2,7 @@ from typing import Any
 
 import httpx
 import pytest
+from app.core.ai_errors import AIServiceError
 from app.core.config import VERTEX_AI_BASE_URL, settings
 from app.llm.client import (
     generate_structured_json,
@@ -211,11 +212,12 @@ async def test_generate_text_answer_403_fails_fast(
 
     monkeypatch.setattr("httpx.AsyncClient.post", mock_post)
 
-    with pytest.raises(httpx.HTTPStatusError) as exc_info:
+    with pytest.raises(AIServiceError) as exc_info:
         await generate_text_answer(
             prompt="Jelaskan attention",
             system_instruction="Jelaskan singkat.",
         )
 
     assert attempts == 1
-    assert exc_info.value.response.status_code == 403
+    assert exc_info.value.code == "auth_error"
+    assert exc_info.value.upstream_status == 403

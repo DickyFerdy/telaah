@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.ai_errors import AIServiceError
 from app.core.security import get_current_user
 from app.db.models import Paper, User
 from app.db.session import get_db
@@ -60,6 +61,12 @@ async def explain_term(
             prompt=prompt,
             system_instruction=EXPLAIN_TERM_SYSTEM_PROMPT,
         )
+    except AIServiceError as exc:
+        logger.warning("Layanan AI gagal saat menjelaskan istilah: %s", exc.user_message)
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=exc.user_message,
+        ) from exc
     except Exception as err:
         logger.exception("Gagal menghasilkan penjelasan istilah dari LLM")
         raise HTTPException(

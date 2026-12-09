@@ -1,4 +1,5 @@
 import pytest
+from app.core.ai_errors import AIServiceError
 from app.core.config import VERTEX_AI_BASE_URL, settings
 from app.ingest.embedder import EMBEDDING_DIM, embed
 from httpx import Request, Response
@@ -6,7 +7,8 @@ from httpx import Request, Response
 
 @pytest.mark.asyncio
 async def test_embed_synthetic_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Uji saat GEMINI_API_KEY kosong -> menggunakan synthetic embedding
+    # Uji saat ENVIRONMENT=testing -> menggunakan synthetic embedding
+    monkeypatch.setattr(settings, "environment", "testing")
     monkeypatch.setattr(settings, "gemini_api_key", "")
 
     texts = [
@@ -164,9 +166,11 @@ async def test_embed_non_retryable_403_fails_fast(
 
     monkeypatch.setattr("httpx.AsyncClient.post", mock_post)
 
-    with pytest.raises(RuntimeError) as exc_info:
+    with pytest.raises(AIServiceError) as exc_info:
         await embed(["Test sentence"], task="RETRIEVAL_QUERY")
 
     assert attempts == 1
-    assert "403" in str(exc_info.value)
+    assert exc_info.value.code == "auth_error"
+    assert exc_info.value.upstream_status == 403
+    assert "403" in exc_info.value.user_message
     assert secret_key not in str(exc_info.value)

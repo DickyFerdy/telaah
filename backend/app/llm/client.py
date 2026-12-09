@@ -7,6 +7,12 @@ from typing import Any
 
 import httpx
 
+from app.core.ai_errors import (
+    AIServiceError,
+    build_ai_http_error,
+    build_ai_network_error,
+    missing_api_key_error,
+)
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -60,7 +66,11 @@ async def _post_json_with_retry(
 
                 if response.status_code in RETRYABLE_STATUS_CODES:
                     if attempt == max_retries - 1:
-                        response.raise_for_status()
+                        raise build_ai_http_error(
+                            response.status_code,
+                            settings.gemini_provider,
+                            settings.gemini_chat_model,
+                        )
                     logger.warning(
                         "LLM API mengembalikan HTTP %s. Menunggu %.1f detik (percobaan %d/%d)...",
                         response.status_code,
@@ -72,12 +82,20 @@ async def _post_json_with_retry(
                     delay *= 2
                     continue
 
-                response.raise_for_status()
+                if response.status_code >= 400:
+                    raise build_ai_http_error(
+                        response.status_code,
+                        settings.gemini_provider,
+                        settings.gemini_chat_model,
+                    )
+
                 return response.json()
 
+            except AIServiceError:
+                raise
             except httpx.TransportError as exc:
                 if attempt == max_retries - 1:
-                    raise
+                    raise build_ai_network_error(exc) from exc
                 logger.warning(
                     "Gangguan koneksi LLM API (%s). Menunggu %.1f detik (percobaan %d/%d)...",
                     type(exc).__name__,
@@ -88,7 +106,11 @@ async def _post_json_with_retry(
                 await asyncio.sleep(delay)
                 delay *= 2
 
-    raise RuntimeError("Gagal memanggil LLM API setelah retry maksimal.")
+    raise AIServiceError(
+        user_message="Gagal memanggil layanan Gemini API setelah beberapa kali percobaan.",
+        code="upstream_error",
+        status_code=502,
+    )
 
 
 async def stream_generate_answer(
@@ -100,14 +122,10 @@ async def stream_generate_answer(
 ) -> AsyncGenerator[str, None]:
     """
     Menghasilkan streaming token jawaban dari Vertex AI / Gemini API menggunakan SSE.
-    Jika dalam mode testing (`ENVIRONMENT=testing`) atau API key kosong, menghasilkan streaming sintetis.
+    Fallback sintetis hanya aktif saat `ENVIRONMENT=testing`.
     """
-    api_key = settings.gemini_api_key.strip()
-
-    if not api_key or settings.environment == "testing":
-        logger.warning(
-            "Mode testing atau GEMINI_API_KEY kosong. Menggunakan streaming jawaban sintetis."
-        )
+    if settings.environment == "testing":
+        logger.debug("Mode testing aktif. Menggunakan streaming jawaban sintetis.")
         sample_response = (
             "Berdasarkan paper yang diunggah, metode yang digunakan menggabungkan "
             "ekstraksi teks presisi [1] dengan pencarian semantik hybrid [2]. "
@@ -117,6 +135,10 @@ async def stream_generate_answer(
             await asyncio.sleep(0.04)
             yield word + " "
         return
+
+    api_key = settings.gemini_api_key.strip()
+    if not api_key:
+        raise missing_api_key_error()
 
     payload = _build_generate_payload(
         prompt=prompt,
@@ -156,7 +178,12 @@ async def stream_generate_answer(
                         delay *= 2
                         continue
 
-                    response.raise_for_status()
+                    if response.status_code >= 400:
+                        raise build_ai_http_error(
+                            response.status_code,
+                            settings.gemini_provider,
+                            settings.gemini_chat_model,
+                        )
 
                     async for line in response.aiter_lines():
                         line = line.strip()
@@ -181,9 +208,11 @@ async def stream_generate_answer(
                             continue
                     return
 
+            except AIServiceError:
+                raise
             except httpx.TransportError as exc:
                 if yielded_any or attempt == max_retries - 1:
-                    raise
+                    raise build_ai_network_error(exc) from exc
                 logger.warning(
                     "Gangguan koneksi streaming LLM (%s). Menunggu %.1f detik (percobaan %d/%d)...",
                     type(exc).__name__,
@@ -202,14 +231,10 @@ async def generate_structured_json(
 ) -> dict[str, Any]:
     """
     Menghasilkan respons terstruktur JSON dari Vertex AI / Gemini API menggunakan responseMimeType='application/json'.
-    Jika dalam mode testing (`ENVIRONMENT=testing`) atau API key kosong, mengembalikan JSON sintetis.
+    Fallback sintetis hanya aktif saat `ENVIRONMENT=testing`.
     """
-    api_key = settings.gemini_api_key.strip()
-
-    if not api_key or settings.environment == "testing":
-        logger.warning(
-            "Mode testing atau GEMINI_API_KEY kosong. Menggunakan JSON ringkasan terstruktur sintetis."
-        )
+    if settings.environment == "testing":
+        logger.debug("Mode testing aktif. Menggunakan JSON ringkasan terstruktur sintetis.")
         return {
             "tldr": (
                 "Paper ini mengusulkan arsitektur jaringan berbasis mekanisme attention murni "
@@ -237,6 +262,10 @@ async def generate_structured_json(
                 "akibat kompleksitas kuadratik attention O(n^2)."
             ),
         }
+
+    api_key = settings.gemini_api_key.strip()
+    if not api_key:
+        raise missing_api_key_error()
 
     payload = _build_generate_payload(
         prompt=prompt,
@@ -285,18 +314,18 @@ async def generate_text_answer(
 ) -> str:
     """
     Menghasilkan respons teks non-streaming tunggal dari Vertex AI / Gemini API.
-    Jika dalam mode testing (`ENVIRONMENT=testing`) atau API key kosong, mengembalikan teks sintetis.
+    Fallback sintetis hanya aktif saat `ENVIRONMENT=testing`.
     """
-    api_key = settings.gemini_api_key.strip()
-
-    if not api_key or settings.environment == "testing":
-        logger.warning(
-            "Mode testing atau GEMINI_API_KEY kosong. Menggunakan teks penjelasan sintetis."
-        )
+    if settings.environment == "testing":
+        logger.debug("Mode testing aktif. Menggunakan teks penjelasan sintetis.")
         return (
             "Istilah ini mengacu pada konsep fundamental dalam komputasi dan arsitektur model, "
             "yang berfungsi mengoptimalkan representasi fitur secara efisien dan terukur."
         )
+
+    api_key = settings.gemini_api_key.strip()
+    if not api_key:
+        raise missing_api_key_error()
 
     payload = _build_generate_payload(
         prompt=prompt,
