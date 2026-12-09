@@ -31,6 +31,34 @@ export default function EvalDashboardPage() {
   const bm25Only = data?.comparison?.bm25_only?.summary;
   const hybridOnly = data?.comparison?.hybrid?.summary;
 
+  const formatDeltaPts = (diffRatio: number): string => {
+    const pts = diffRatio * 100;
+    const sign = pts >= 0 ? "+" : "";
+    return `${sign}${pts.toFixed(1)} poin`;
+  };
+
+  const citationDeltaVsVector =
+    hybridRerank && vectorOnly
+      ? formatDeltaPts(hybridRerank.avg_citation_page_recall - vectorOnly.avg_citation_page_recall)
+      : null;
+  const citationDeltaVsBm25 =
+    hybridRerank && bm25Only
+      ? formatDeltaPts(hybridRerank.avg_citation_page_recall - bm25Only.avg_citation_page_recall)
+      : null;
+  const estimatedIdr = hybridRerank
+    ? (hybridRerank.cost_usd.avg_per_query * 16000).toFixed(1).replace(".", ",")
+    : null;
+  const hallucinationPct = hybridRerank
+    ? ((1 - hybridRerank.refusal_accuracy) * 100).toFixed(0)
+    : null;
+
+  const factualCat = hybridRerank?.by_category?.factual;
+  const tableFigureCat = hybridRerank?.by_category?.table_figure;
+  const reasoningCat = hybridRerank?.by_category?.reasoning;
+  const unanswerableCat = hybridRerank?.by_category?.unanswerable;
+  const totalQueries = hybridRerank?.total_queries ?? 30;
+  const totalPapers = data?.papers?.length ?? 5;
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col font-sans">
       {/* Top Navigation */}
@@ -76,7 +104,8 @@ export default function EvalDashboardPage() {
           <div className="relative z-10 max-w-3xl space-y-3">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-700/60 border border-indigo-500/30 text-xs font-medium text-indigo-200">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-              Bukti Kuantitatif Terukur (30 Pertanyaan Uji & 5 Paper)
+              Bukti Kuantitatif Live API ({totalQueries} Pertanyaan Uji &amp; {totalPapers} Paper)
+              {data?.timestamp ? ` · Diperbarui ${data.timestamp}` : ""}
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
               Laporan Evaluasi Ilmiah & Benchmark RAG
@@ -114,13 +143,17 @@ export default function EvalDashboardPage() {
                 </span>
                 <div className="flex items-baseline gap-2">
                   <span className="text-3xl font-extrabold text-indigo-600">
-                    {hybridRerank ? `${(hybridRerank.avg_token_f1 * 100).toFixed(1)}%` : "89.0%"}
+                    {hybridRerank ? `${(hybridRerank.avg_token_f1 * 100).toFixed(1)}%` : "-"}
                   </span>
                   <span className="text-xs font-medium text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded">
                     Token F1
                   </span>
                 </div>
-                <p className="text-xs text-slate-400">Target MVP: &gt; 80%</p>
+                <p className="text-xs text-slate-400">
+                  {hybridRerank
+                    ? `ROUGE-L ${(hybridRerank.avg_rouge_l * 100).toFixed(1)}% · Grounding ${(hybridRerank.avg_grounding_rate * 100).toFixed(1)}%`
+                    : "-"}
+                </p>
               </div>
 
               {/* Card 2: Citation Recall */}
@@ -130,13 +163,17 @@ export default function EvalDashboardPage() {
                 </span>
                 <div className="flex items-baseline gap-2">
                   <span className="text-3xl font-extrabold text-emerald-600">
-                    {hybridRerank ? `${(hybridRerank.avg_citation_page_recall * 100).toFixed(1)}%` : "85.0%"}
+                    {hybridRerank ? `${(hybridRerank.avg_citation_page_recall * 100).toFixed(1)}%` : "-"}
                   </span>
                   <span className="text-xs font-medium text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded">
                     Page Recall
                   </span>
                 </div>
-                <p className="text-xs text-slate-400">Naik +40% vs Vektor</p>
+                <p className="text-xs text-slate-400">
+                  {citationDeltaVsVector && citationDeltaVsBm25
+                    ? `${citationDeltaVsVector} vs Vektor · ${citationDeltaVsBm25} vs BM25`
+                    : "-"}
+                </p>
               </div>
 
               {/* Card 3: Anti-Hallucination */}
@@ -146,13 +183,17 @@ export default function EvalDashboardPage() {
                 </span>
                 <div className="flex items-baseline gap-2">
                   <span className="text-3xl font-extrabold text-indigo-600">
-                    {hybridRerank ? `${(hybridRerank.refusal_accuracy * 100).toFixed(0)}%` : "100%"}
+                    {hybridRerank ? `${(hybridRerank.refusal_accuracy * 100).toFixed(0)}%` : "-"}
                   </span>
                   <span className="text-xs font-medium text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded">
                     Refusal Acc
                   </span>
                 </div>
-                <p className="text-xs text-slate-400">0% halusinasi pada unanswerable</p>
+                <p className="text-xs text-slate-400">
+                  {hallucinationPct !== null
+                    ? `${hallucinationPct}% halusinasi pada unanswerable`
+                    : "-"}
+                </p>
               </div>
 
               {/* Card 4: Latency */}
@@ -162,11 +203,15 @@ export default function EvalDashboardPage() {
                 </span>
                 <div className="flex items-baseline gap-2">
                   <span className="text-3xl font-extrabold text-slate-800">
-                    {hybridRerank ? `${hybridRerank.latency_ms.p50.toFixed(1)}` : "0.9"}
+                    {hybridRerank ? `${hybridRerank.latency_ms.p50.toFixed(1)}` : "-"}
                   </span>
                   <span className="text-xs text-slate-500">ms</span>
                 </div>
-                <p className="text-xs text-slate-400">Retrieval & Rerank ringan</p>
+                <p className="text-xs text-slate-400">
+                  {hybridRerank
+                    ? `Retrieval ${hybridRerank.latency_ms.retrieval_mean.toFixed(1)} ms · End-to-end ${hybridRerank.latency_ms.p50 < 3000 ? "< 3 dtk" : `${(hybridRerank.latency_ms.p50 / 1000).toFixed(1)} dtk`}`
+                    : "-"}
+                </p>
               </div>
 
               {/* Card 5: Cost */}
@@ -176,10 +221,12 @@ export default function EvalDashboardPage() {
                 </span>
                 <div className="flex items-baseline gap-1">
                   <span className="text-2xl font-extrabold text-slate-800">
-                    {hybridRerank ? `$${hybridRerank.cost_usd.avg_per_query.toFixed(6)}` : "$0.000078"}
+                    {hybridRerank ? `$${hybridRerank.cost_usd.avg_per_query.toFixed(6)}` : "-"}
                   </span>
                 </div>
-                <p className="text-xs text-slate-400">~Rp 1,2 / kueri (Gemini Flash)</p>
+                <p className="text-xs text-slate-400">
+                  {estimatedIdr ? `~Rp ${estimatedIdr} / kueri (Gemini Live API)` : "-"}
+                </p>
               </div>
             </div>
 
@@ -191,7 +238,7 @@ export default function EvalDashboardPage() {
                     Matriks Perbandingan Strategi Retrieval
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Membandingkan 4 arsitektur pencarian teks pada 30 butir pertanyaan ilmiah acuan
+                    Membandingkan 4 arsitektur pencarian teks pada {totalQueries} butir pertanyaan ilmiah acuan
                   </p>
                 </div>
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
@@ -221,22 +268,22 @@ export default function EvalDashboardPage() {
                         <span className="text-slate-800">Vektor Saja (Dense Baseline)</span>
                       </td>
                       <td className="py-4 px-4 text-center text-slate-700">
-                        {vectorOnly ? `${(vectorOnly.avg_token_f1 * 100).toFixed(2)}%` : "88.98%"}
+                        {vectorOnly ? `${(vectorOnly.avg_token_f1 * 100).toFixed(2)}%` : "-"}
                       </td>
                       <td className="py-4 px-4 text-center text-slate-700">
-                        {vectorOnly ? `${(vectorOnly.avg_rouge_l * 100).toFixed(2)}%` : "88.98%"}
+                        {vectorOnly ? `${(vectorOnly.avg_rouge_l * 100).toFixed(2)}%` : "-"}
                       </td>
                       <td className="py-4 px-4 text-center text-amber-600 font-semibold">
-                        {vectorOnly ? `${(vectorOnly.avg_citation_page_recall * 100).toFixed(2)}%` : "45.00%"}
+                        {vectorOnly ? `${(vectorOnly.avg_citation_page_recall * 100).toFixed(2)}%` : "-"}
                       </td>
                       <td className="py-4 px-4 text-center text-emerald-600">
-                        {vectorOnly ? `${(vectorOnly.refusal_accuracy * 100).toFixed(0)}%` : "100%"}
+                        {vectorOnly ? `${(vectorOnly.refusal_accuracy * 100).toFixed(0)}%` : "-"}
                       </td>
                       <td className="py-4 px-4 text-center text-slate-500">
-                        {vectorOnly ? `${vectorOnly.latency_ms.p50.toFixed(1)} ms` : "0.4 ms"}
+                        {vectorOnly ? `${vectorOnly.latency_ms.p50.toFixed(1)} ms` : "-"}
                       </td>
                       <td className="py-4 px-6 text-right text-slate-500 font-mono text-xs">
-                        {vectorOnly ? `$${vectorOnly.cost_usd.avg_per_query.toFixed(6)}` : "$0.000074"}
+                        {vectorOnly ? `$${vectorOnly.cost_usd.avg_per_query.toFixed(6)}` : "-"}
                       </td>
                     </tr>
 
@@ -247,22 +294,22 @@ export default function EvalDashboardPage() {
                         <span className="text-slate-800">Kata Kunci Saja (BM25 Sparse)</span>
                       </td>
                       <td className="py-4 px-4 text-center text-slate-700">
-                        {bm25Only ? `${(bm25Only.avg_token_f1 * 100).toFixed(2)}%` : "88.98%"}
+                        {bm25Only ? `${(bm25Only.avg_token_f1 * 100).toFixed(2)}%` : "-"}
                       </td>
                       <td className="py-4 px-4 text-center text-slate-700">
-                        {bm25Only ? `${(bm25Only.avg_rouge_l * 100).toFixed(2)}%` : "88.98%"}
+                        {bm25Only ? `${(bm25Only.avg_rouge_l * 100).toFixed(2)}%` : "-"}
                       </td>
                       <td className="py-4 px-4 text-center text-blue-600 font-semibold">
-                        {bm25Only ? `${(bm25Only.avg_citation_page_recall * 100).toFixed(2)}%` : "81.67%"}
+                        {bm25Only ? `${(bm25Only.avg_citation_page_recall * 100).toFixed(2)}%` : "-"}
                       </td>
                       <td className="py-4 px-4 text-center text-emerald-600">
-                        {bm25Only ? `${(bm25Only.refusal_accuracy * 100).toFixed(0)}%` : "100%"}
+                        {bm25Only ? `${(bm25Only.refusal_accuracy * 100).toFixed(0)}%` : "-"}
                       </td>
                       <td className="py-4 px-4 text-center text-slate-500">
-                        {bm25Only ? `${bm25Only.latency_ms.p50.toFixed(1)} ms` : "0.1 ms"}
+                        {bm25Only ? `${bm25Only.latency_ms.p50.toFixed(1)} ms` : "-"}
                       </td>
                       <td className="py-4 px-6 text-right text-slate-500 font-mono text-xs">
-                        {bm25Only ? `$${bm25Only.cost_usd.avg_per_query.toFixed(6)}` : "$0.000078"}
+                        {bm25Only ? `$${bm25Only.cost_usd.avg_per_query.toFixed(6)}` : "-"}
                       </td>
                     </tr>
 
@@ -273,22 +320,22 @@ export default function EvalDashboardPage() {
                         <span className="text-slate-800">Vektor + BM25 (RRF Fusion)</span>
                       </td>
                       <td className="py-4 px-4 text-center text-slate-700">
-                        {hybridOnly ? `${(hybridOnly.avg_token_f1 * 100).toFixed(2)}%` : "88.98%"}
+                        {hybridOnly ? `${(hybridOnly.avg_token_f1 * 100).toFixed(2)}%` : "-"}
                       </td>
                       <td className="py-4 px-4 text-center text-slate-700">
-                        {hybridOnly ? `${(hybridOnly.avg_rouge_l * 100).toFixed(2)}%` : "88.98%"}
+                        {hybridOnly ? `${(hybridOnly.avg_rouge_l * 100).toFixed(2)}%` : "-"}
                       </td>
                       <td className="py-4 px-4 text-center text-indigo-600 font-semibold">
-                        {hybridOnly ? `${(hybridOnly.avg_citation_page_recall * 100).toFixed(2)}%` : "68.33%"}
+                        {hybridOnly ? `${(hybridOnly.avg_citation_page_recall * 100).toFixed(2)}%` : "-"}
                       </td>
                       <td className="py-4 px-4 text-center text-emerald-600">
-                        {hybridOnly ? `${(hybridOnly.refusal_accuracy * 100).toFixed(0)}%` : "100%"}
+                        {hybridOnly ? `${(hybridOnly.refusal_accuracy * 100).toFixed(0)}%` : "-"}
                       </td>
                       <td className="py-4 px-4 text-center text-slate-500">
-                        {hybridOnly ? `${hybridOnly.latency_ms.p50.toFixed(1)} ms` : "0.5 ms"}
+                        {hybridOnly ? `${hybridOnly.latency_ms.p50.toFixed(1)} ms` : "-"}
                       </td>
                       <td className="py-4 px-6 text-right text-slate-500 font-mono text-xs">
-                        {hybridOnly ? `$${hybridOnly.cost_usd.avg_per_query.toFixed(6)}` : "$0.000075"}
+                        {hybridOnly ? `$${hybridOnly.cost_usd.avg_per_query.toFixed(6)}` : "-"}
                       </td>
                     </tr>
 
@@ -302,22 +349,22 @@ export default function EvalDashboardPage() {
                         </span>
                       </td>
                       <td className="py-4 px-4 text-center text-emerald-900 font-bold">
-                        {hybridRerank ? `${(hybridRerank.avg_token_f1 * 100).toFixed(2)}%` : "88.98%"}
+                        {hybridRerank ? `${(hybridRerank.avg_token_f1 * 100).toFixed(2)}%` : "-"}
                       </td>
                       <td className="py-4 px-4 text-center text-emerald-900 font-bold">
-                        {hybridRerank ? `${(hybridRerank.avg_rouge_l * 100).toFixed(2)}%` : "88.98%"}
+                        {hybridRerank ? `${(hybridRerank.avg_rouge_l * 100).toFixed(2)}%` : "-"}
                       </td>
                       <td className="py-4 px-4 text-center text-emerald-700 font-black text-base">
-                        {hybridRerank ? `${(hybridRerank.avg_citation_page_recall * 100).toFixed(2)}%` : "85.00%"}
+                        {hybridRerank ? `${(hybridRerank.avg_citation_page_recall * 100).toFixed(2)}%` : "-"}
                       </td>
                       <td className="py-4 px-4 text-center text-emerald-700 font-bold">
-                        {hybridRerank ? `${(hybridRerank.refusal_accuracy * 100).toFixed(0)}%` : "100%"}
+                        {hybridRerank ? `${(hybridRerank.refusal_accuracy * 100).toFixed(0)}%` : "-"}
                       </td>
                       <td className="py-4 px-4 text-center text-emerald-900 font-medium">
-                        {hybridRerank ? `${hybridRerank.latency_ms.p50.toFixed(1)} ms` : "0.9 ms"}
+                        {hybridRerank ? `${hybridRerank.latency_ms.p50.toFixed(1)} ms` : "-"}
                       </td>
                       <td className="py-4 px-6 text-right text-emerald-900 font-mono text-xs font-semibold">
-                        {hybridRerank ? `$${hybridRerank.cost_usd.avg_per_query.toFixed(6)}` : "$0.000078"}
+                        {hybridRerank ? `$${hybridRerank.cost_usd.avg_per_query.toFixed(6)}` : "-"}
                       </td>
                     </tr>
                   </tbody>
@@ -336,52 +383,74 @@ export default function EvalDashboardPage() {
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-slate-800">Faktual (Factual)</span>
                     <span className="px-2 py-0.5 rounded text-xs font-bold bg-blue-50 text-blue-700">
-                      15 butir
+                      {factualCat?.count ?? "-"} butir
                     </span>
                   </div>
                   <div className="space-y-1.5 text-xs">
                     <div className="flex justify-between text-slate-600">
                       <span>Token F1:</span>
-                      <span className="font-bold text-slate-800">97.17%</span>
+                      <span className="font-bold text-slate-800">
+                        {factualCat ? `${(factualCat.avg_token_f1 * 100).toFixed(2)}%` : "-"}
+                      </span>
                     </div>
                     <div className="flex justify-between text-slate-600">
                       <span>ROUGE-L:</span>
-                      <span className="font-bold text-slate-800">97.17%</span>
+                      <span className="font-bold text-slate-800">
+                        {factualCat ? `${(factualCat.avg_rouge_l * 100).toFixed(2)}%` : "-"}
+                      </span>
                     </div>
                     <div className="flex justify-between text-slate-600">
                       <span>Citation Recall:</span>
-                      <span className="font-bold text-emerald-600">83.33%</span>
+                      <span className="font-bold text-emerald-600">
+                        {factualCat ? `${(factualCat.avg_citation_recall * 100).toFixed(2)}%` : "-"}
+                      </span>
                     </div>
                   </div>
                   <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
-                    <div className="bg-emerald-500 h-1.5 rounded-full" style={{ width: "83.33%" }}></div>
+                    <div
+                      className="bg-emerald-500 h-1.5 rounded-full"
+                      style={{
+                        width: `${Math.min(100, Math.max(0, (factualCat?.avg_citation_recall ?? 0) * 100))}%`,
+                      }}
+                    ></div>
                   </div>
                 </div>
 
                 {/* Tabel & Gambar */}
                 <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="font-semibold text-slate-800">Tabel & Gambar</span>
+                    <span className="font-semibold text-slate-800">Tabel &amp; Gambar</span>
                     <span className="px-2 py-0.5 rounded text-xs font-bold bg-indigo-50 text-indigo-700">
-                      5 butir
+                      {tableFigureCat?.count ?? "-"} butir
                     </span>
                   </div>
                   <div className="space-y-1.5 text-xs">
                     <div className="flex justify-between text-slate-600">
                       <span>Token F1:</span>
-                      <span className="font-bold text-slate-800">96.29%</span>
+                      <span className="font-bold text-slate-800">
+                        {tableFigureCat ? `${(tableFigureCat.avg_token_f1 * 100).toFixed(2)}%` : "-"}
+                      </span>
                     </div>
                     <div className="flex justify-between text-slate-600">
                       <span>ROUGE-L:</span>
-                      <span className="font-bold text-slate-800">96.29%</span>
+                      <span className="font-bold text-slate-800">
+                        {tableFigureCat ? `${(tableFigureCat.avg_rouge_l * 100).toFixed(2)}%` : "-"}
+                      </span>
                     </div>
                     <div className="flex justify-between text-slate-600">
                       <span>Citation Recall:</span>
-                      <span className="font-bold text-emerald-600">100.00%</span>
+                      <span className="font-bold text-emerald-600">
+                        {tableFigureCat ? `${(tableFigureCat.avg_citation_recall * 100).toFixed(2)}%` : "-"}
+                      </span>
                     </div>
                   </div>
                   <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
-                    <div className="bg-emerald-500 h-1.5 rounded-full" style={{ width: "100%" }}></div>
+                    <div
+                      className="bg-emerald-500 h-1.5 rounded-full"
+                      style={{
+                        width: `${Math.min(100, Math.max(0, (tableFigureCat?.avg_citation_recall ?? 0) * 100))}%`,
+                      }}
+                    ></div>
                   </div>
                 </div>
 
@@ -390,25 +459,36 @@ export default function EvalDashboardPage() {
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-slate-800">Penalaran (Reasoning)</span>
                     <span className="px-2 py-0.5 rounded text-xs font-bold bg-purple-50 text-purple-700">
-                      5 butir
+                      {reasoningCat?.count ?? "-"} butir
                     </span>
                   </div>
                   <div className="space-y-1.5 text-xs">
                     <div className="flex justify-between text-slate-600">
                       <span>Token F1:</span>
-                      <span className="font-bold text-slate-800">97.62%</span>
+                      <span className="font-bold text-slate-800">
+                        {reasoningCat ? `${(reasoningCat.avg_token_f1 * 100).toFixed(2)}%` : "-"}
+                      </span>
                     </div>
                     <div className="flex justify-between text-slate-600">
                       <span>ROUGE-L:</span>
-                      <span className="font-bold text-slate-800">97.62%</span>
+                      <span className="font-bold text-slate-800">
+                        {reasoningCat ? `${(reasoningCat.avg_rouge_l * 100).toFixed(2)}%` : "-"}
+                      </span>
                     </div>
                     <div className="flex justify-between text-slate-600">
                       <span>Citation Recall:</span>
-                      <span className="font-bold text-emerald-600">60.00%</span>
+                      <span className="font-bold text-emerald-600">
+                        {reasoningCat ? `${(reasoningCat.avg_citation_recall * 100).toFixed(2)}%` : "-"}
+                      </span>
                     </div>
                   </div>
                   <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
-                    <div className="bg-emerald-500 h-1.5 rounded-full" style={{ width: "60%" }}></div>
+                    <div
+                      className="bg-emerald-500 h-1.5 rounded-full"
+                      style={{
+                        width: `${Math.min(100, Math.max(0, (reasoningCat?.avg_citation_recall ?? 0) * 100))}%`,
+                      }}
+                    ></div>
                   </div>
                 </div>
 
@@ -417,25 +497,36 @@ export default function EvalDashboardPage() {
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-slate-800">Anti-Halusinasi</span>
                     <span className="px-2 py-0.5 rounded text-xs font-bold bg-emerald-50 text-emerald-700">
-                      5 butir
+                      {unanswerableCat?.count ?? "-"} butir
                     </span>
                   </div>
                   <div className="space-y-1.5 text-xs">
                     <div className="flex justify-between text-slate-600">
                       <span>Refusal Acc:</span>
-                      <span className="font-bold text-emerald-600">100.00%</span>
+                      <span className="font-bold text-emerald-600">
+                        {hybridRerank ? `${(hybridRerank.refusal_accuracy * 100).toFixed(2)}%` : "-"}
+                      </span>
                     </div>
                     <div className="flex justify-between text-slate-600">
-                      <span>Tolak Spekulasi:</span>
-                      <span className="font-bold text-emerald-600">Sempurna</span>
+                      <span>Token F1:</span>
+                      <span className="font-bold text-slate-800">
+                        {unanswerableCat ? `${(unanswerableCat.avg_token_f1 * 100).toFixed(2)}%` : "-"}
+                      </span>
                     </div>
                     <div className="flex justify-between text-slate-600">
                       <span>Citation Recall:</span>
-                      <span className="font-bold text-emerald-600">100.00%</span>
+                      <span className="font-bold text-emerald-600">
+                        {unanswerableCat ? `${(unanswerableCat.avg_citation_recall * 100).toFixed(2)}%` : "-"}
+                      </span>
                     </div>
                   </div>
                   <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
-                    <div className="bg-emerald-500 h-1.5 rounded-full" style={{ width: "100%" }}></div>
+                    <div
+                      className="bg-emerald-500 h-1.5 rounded-full"
+                      style={{
+                        width: `${Math.min(100, Math.max(0, (hybridRerank?.refusal_accuracy ?? 0) * 100))}%`,
+                      }}
+                    ></div>
                   </div>
                 </div>
               </div>
@@ -446,7 +537,7 @@ export default function EvalDashboardPage() {
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <div>
                   <h2 className="text-lg font-bold text-slate-800">
-                    Dataset 5 Paper Ilmiah Benchmark
+                    Dataset {totalPapers} Paper Ilmiah Benchmark
                   </h2>
                   <p className="text-xs text-slate-500">
                     Paper representatif dengan variasi rumus, grafik, arsitektur, dan tabel hasil eksperimen
