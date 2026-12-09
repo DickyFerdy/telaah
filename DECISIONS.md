@@ -65,14 +65,14 @@ Catatan keputusan desain. Tambahkan entri baru di bawah setiap kali memilih anta
 - Konsekuensi: sedikit menambah jumlah token per chunk akibat overlap 1–2 kalimat serta memerlukan proses ulang ingest/re-embed untuk paper lama.
 
 ## D-005: Model embedding
-- Tanggal: 2026-12-07
+- Tanggal: 2026-12-09
 - Status: diusulkan (revisi Fase 7)
-- Konteks: pertanyaan berbahasa Indonesia terhadap paper berbahasa Inggris (retrieval lintas bahasa), tanpa GPU di deployment, biaya harus rendah. Selain itu, model awal `text-embedding-004` sudah *deprecated/shut down*, dan fallback sintetis sebelumnya menghasilkan vektor sinus berbasis hash SHA-256 tanpa makna semantik.
+- Konteks: pertanyaan berbahasa Indonesia terhadap paper berbahasa Inggris (retrieval lintas bahasa), tanpa GPU di deployment, biaya harus rendah. Selain itu, model awal `text-embedding-004` sudah *deprecated/shut down*, dan fallback sintetis sebelumnya menghasilkan vektor sinus berbasis hash SHA-256 tanpa makna semantik. Google AI Studio (`generativelanguage.googleapis.com`) kini juga menerbitkan API key berawalan `AQ.` (selain `AIza...`) yang berjalan di tier gratis tanpa billing Google Cloud.
 - Opsi: **`gemini-embedding-001`** (dimensi 768 via `outputDimensionality`, mendukung lintas bahasa Indonesia–Inggris), **`gemini-embedding-2`** (kandidat multimodal di masa depan), BGE-M3 (self-host), OpenAI `text-embedding-3-large`.
-- Keputusan (diusulkan): Migrasi ke **`gemini-embedding-001`** (dimensi 768) melalui **Vertex AI Express Mode (`aiplatform.googleapis.com`)** menggunakan Google Cloud API key (`AQ...`), dengan nama model dikonfigurasi di `.env`.
-- Cara memutuskan final: jalankan ulang 30 pertanyaan di `EVAL.md` (termasuk pertanyaan berbahasa Indonesia) menggunakan Vertex AI live API; ukur Recall@k, latency, dan biaya.
+- Keputusan (diusulkan): Migrasi ke **`gemini-embedding-001`** (dimensi 768, endpoint `:batchEmbedContents`) dengan default provider **`ai_studio`** (`generativelanguage.googleapis.com/v1beta/models`), sambil tetap mendukung **`vertex_ai`** (`aiplatform.googleapis.com`, endpoint `:predict`) secara opsional lewat konfigurasi `.env`.
+- Cara memutuskan final: jalankan ulang 30 pertanyaan di `EVAL.md` (termasuk pertanyaan berbahasa Indonesia) menggunakan live API; ukur Recall@k, latency, dan biaya.
 - Bukti: _diisi hasil perbandingan live API di `EVAL.md`_
-- Konsekuensi: terikat rate limit (perlu batching dan exponential backoff); wajib menjalankan utilitas `re-embed` pada seluruh paper/chunk lama yang sebelumnya tersimpan dengan vektor sintetis.
+- Konsekuensi: terikat rate limit tier gratis (perlu batching dan exponential backoff); wajib menjalankan utilitas `re-embed` pada seluruh paper/chunk lama yang sebelumnya tersimpan dengan vektor sintetis.
 
 ## D-006: Hybrid search dan reranking
 - Tanggal: 2026-11-19
@@ -97,13 +97,13 @@ Catatan keputusan desain. Tambahkan entri baru di bawah setiap kali memilih anta
 - Konsekuensi: Memerlukan dua indeks di PostgreSQL (`hnsw` untuk pgvector dan `gin` untuk `tsvector`), serta pemanggilan tahap reranking sebelum konteks dikirim ke LLM.
 
 ## D-007: Model generasi (Gemini)
-- Tanggal: 2026-12-07
+- Tanggal: 2026-12-09
 - Status: diusulkan (revisi Fase 7)
-- Konteks: jawaban harus patuh pada konteks, menyertakan sitasi `[n]`, dan menolak saat info tidak ada. Model `gemini-1.5-flash` yang sebelumnya di-hardcode di `client.py` dan `reranker.py` sudah *deprecated/retired* (HTTP 404), dan endpoint `generativelanguage.googleapis.com` tidak cocok dengan API key Vertex AI (`AQ...`).
-- Opsi integrasi Vertex AI:
-  - A: `httpx` langsung ke REST endpoint `aiplatform.googleapis.com` (tanpa menambah dependensi baru).
-  - B: SDK resmi `google-genai` dengan `genai.Client(vertexai=True, api_key=...)` (memerlukan persetujuan penambahan dependensi sesuai `AGENTS.md`).
-- Keputusan (diusulkan): Gunakan **Vertex AI (`aiplatform.googleapis.com`)** dengan nama model chat & rerank yang dikonfigurasi lewat `.env` (memakai model Gemini Flash aktif yang diverifikasi dari dokumentasi resmi saat implementasi), ditambah retry *exponential backoff* pada HTTP 429/5xx.
+- Konteks: jawaban harus patuh pada konteks, menyertakan sitasi `[n]`, dan menolak saat info tidak ada. Model `gemini-1.5-flash` yang sebelumnya di-hardcode di `client.py` dan `reranker.py` sudah *deprecated/retired* (HTTP 404), dan `gemini-2.5-flash` juga tidak lagi tersedia untuk pengguna baru di Google AI Studio (HTTP 404). Sementara itu, endpoint Google AI Studio kini menerima API key baru berawalan `AQ.` (selain `AIza...`) di tier gratis tanpa billing Google Cloud, sedangkan Vertex AI (`aiplatform.googleapis.com`) mewajibkan billing aktif pada project Google Cloud.
+- Opsi integrasi:
+  - A: `httpx` langsung ke REST endpoint (`generativelanguage.googleapis.com` untuk `ai_studio` atau `aiplatform.googleapis.com` untuk `vertex_ai`) dengan header `x-goog-api-key` (tanpa menambah dependensi baru).
+  - B: SDK resmi `google-genai` (memerlukan persetujuan penambahan dependensi sesuai `AGENTS.md`).
+- Keputusan (diusulkan): Gunakan **`ai_studio`** (`generativelanguage.googleapis.com/v1beta/models`) sebagai provider default dengan model aktif **`gemini-3.5-flash-lite`** untuk chat & reranking (dikonfigurasi lewat `.env`), sambil tetap mempertahankan dukungan opsional **`vertex_ai`** untuk Google Cloud Enterprise/ber-billing, ditambah retry *exponential backoff* pada HTTP 429/5xx.
 - Bukti: _diisi perbandingan akurasi, sitasi, penolakan, latency, dan biaya live API di `EVAL.md`; catat penyesuaian prompt di `PROMPTS.md`_
 - Konsekuensi: prompt perlu diuji ulang setelah migrasi model aktif selesai.
 

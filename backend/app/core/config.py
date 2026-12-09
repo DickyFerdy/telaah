@@ -16,10 +16,10 @@ class Settings(BaseSettings):
     environment: str = "development"
     database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/telaah"
     gemini_api_key: str = ""
-    gemini_provider: Literal["vertex_ai", "ai_studio"] = "vertex_ai"
+    gemini_provider: Literal["vertex_ai", "ai_studio"] = "ai_studio"
     gemini_base_url: str = ""
-    gemini_chat_model: str = "gemini-2.5-flash"
-    gemini_rerank_model: str = "gemini-2.5-flash"
+    gemini_chat_model: str = "gemini-3.5-flash-lite"
+    gemini_rerank_model: str = "gemini-3.5-flash-lite"
     gemini_embedding_model: str = "gemini-embedding-001"
     gemini_embedding_dim: int = 768
     jwt_secret: str = "default_insecure_secret_key_change_in_production"

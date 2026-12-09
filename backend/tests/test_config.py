@@ -45,14 +45,14 @@ def test_env_loading_works_when_cwd_is_backend(
 
     custom_env = tmp_path / ".env"
     custom_env.write_text(
-        "GEMINI_PROVIDER=ai_studio\n"
+        "GEMINI_PROVIDER=vertex_ai\n"
         "GEMINI_CHAT_MODEL=gemini-custom-flash\n"
         "GEMINI_EMBEDDING_DIM=1536\n",
         encoding="utf-8",
     )
 
     loaded = Settings(_env_file=custom_env)
-    assert loaded.gemini_provider == "ai_studio"
+    assert loaded.gemini_provider == "vertex_ai"
     assert loaded.gemini_chat_model == "gemini-custom-flash"
     assert loaded.gemini_embedding_dim == 1536
 
@@ -101,8 +101,8 @@ def test_default_gemini_models_and_embedding_dim(
     _clear_gemini_env(monkeypatch)
     s = Settings(_env_file=None)
 
-    assert s.gemini_provider == "vertex_ai"
-    assert s.gemini_chat_model == "gemini-2.5-flash"
-    assert s.gemini_rerank_model == "gemini-2.5-flash"
+    assert s.gemini_provider == "ai_studio"
+    assert s.gemini_chat_model == "gemini-3.5-flash-lite"
+    assert s.gemini_rerank_model == "gemini-3.5-flash-lite"
     assert s.gemini_embedding_model == "gemini-embedding-001"
     assert s.gemini_embedding_dim == 768
