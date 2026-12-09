@@ -18,21 +18,45 @@ logger = logging.getLogger(__name__)
 RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 CONFIG_ERROR_STATUS_CODES = {401, 403, 404}
 
+RERANK_SNIPPET_CHARS = 1200
+REFERENCE_SECTION_PENALTY = 0.25
+REFERENCE_QUERY_KEYWORDS = (
+    "referensi",
+    "reference",
+    "references",
+    "daftar pustaka",
+    "bibliography",
+    "cited",
+    "citation",
+    "karya yang dikutip",
+    "paper yang dikutip",
+)
+
+
+def is_reference_query(query: str) -> bool:
+    """Mendeteksi apakah pertanyaan pengguna secara eksplisit menanyakan daftar pustaka/referensi."""
+    lowered = query.lower()
+    return any(kw in lowered for kw in REFERENCE_QUERY_KEYWORDS)
+
 
 def _fallback_rerank(
     query: str, chunks: Sequence[RetrievedChunk], top_n: int
 ) -> list[RetrievedChunk]:
     """
-    Fallback deterministik berbasis tumpang-tindih leksikal (lexical overlap)
-    dan skor kemiripan awal saat mode testing atau terjadi error jaringan/parsing sementara.
+    Fallback deterministik berbasis tumpang-tindih leksikal (lexical overlap),
+    penalti section `references`, dan skor kemiripan awal saat mode testing atau error sementara.
     """
     query_terms = set(query.lower().split())
+    penalize_refs = not is_reference_query(query)
 
     def score_chunk(c: RetrievedChunk) -> float:
         chunk_words = set(c.text.lower().replace(".", " ").replace(",", " ").split())
         overlap = len(query_terms.intersection(chunk_words))
         # Bobot overlap kata dinaikkan agar kata kunci spesifik lebih dominan dari skor awal
-        return overlap * 10.0 + (c.similarity_score or 0.0)
+        base_score = overlap * 10.0 + (c.similarity_score or 0.0)
+        if penalize_refs and (c.section or "").lower() == "references":
+            base_score *= REFERENCE_SECTION_PENALTY
+        return base_score
 
     sorted_chunks = sorted(chunks, key=score_chunk, reverse=True)
     return list(sorted_chunks[:top_n])
@@ -41,16 +65,18 @@ def _fallback_rerank(
 async def rerank_chunks(
     query: str,
     chunks: Sequence[RetrievedChunk],
-    top_n: int = 5,
+    top_n: int = 8,
     timeout: float = 10.0,
     max_retries: int = 3,
     initial_delay: float = 0.5,
 ) -> list[RetrievedChunk]:
     """
     Melakukan pemeringkatan ulang (reranking) pada daftar kandidat chunk
-    menggunakan model cepat Vertex AI / Gemini Flash untuk menilai interaksi mendalam antara query dan dokumen.
+    menggunakan model cepat AI Studio / Vertex AI untuk menilai interaksi mendalam antara query dan dokumen.
 
-    Fitur:
+    Fitur (rerank-v2):
+    - Mengirim cuplikan hingga 1200 karakter beserta label section dan halaman.
+    - Menurunkan prioritas section `references` kecuali ditanyakan eksplisit.
     - Jika kandidat <= top_n, langsung kembalikan tanpa membebani LLM.
     - Fallback leksikal hanya langsung aktif pada `ENVIRONMENT=testing`.
     - Error autentikasi/model (401/403/404) atau key kosong di luar mode testing diangkat sebagai AIServiceError.
@@ -70,16 +96,19 @@ async def rerank_chunks(
     if not api_key:
         raise missing_api_key_error()
 
-    # Siapkan prompt evaluasi relevansi
+    # Siapkan prompt evaluasi relevansi dengan konteks hingga 1200 karakter + metadata section & halaman
     candidates_text = ""
     for idx, c in enumerate(chunks):
-        # Ambil cuplikan awal teks chunk agar hemat token
-        snippet = c.text[:300].replace("\n", " ")
-        candidates_text += f"[{idx}] {snippet}\n\n"
+        section_label = (c.section or "other").upper()
+        page_label = f"hlm. {c.page_start}" if c.page_start else "hlm. -"
+        snippet = c.text[:RERANK_SNIPPET_CHARS].replace("\n", " ")
+        candidates_text += f"[{idx}] (Section: {section_label}, {page_label})\n{snippet}\n\n"
 
     system_instruction = (
         "Anda adalah sistem reranking paper ilmiah berkecepatan tinggi. "
-        "Tugas Anda: menilai daftar kandidat dokumen berdasarkan relevansi langsung terhadap pertanyaan pengguna. "
+        "Tugas Anda: menilai daftar kandidat dokumen berdasarkan relevansi langsung terhadap pertanyaan pengguna "
+        "(termasuk angka metrik, baris tabel, detail metode, dan hasil eksperimen). "
+        "Turunkan prioritas kandidat dari bagian REFERENCES kecuali pengguna secara eksplisit menanyakan daftar pustaka atau sitasi paper. "
         "Kembalikan HANYA array JSON berisi indeks integer dokumen terbaik yang diurutkan dari yang paling relevan, "
         f"maksimal {top_n} item. Contoh format: [2, 0, 4]"
     )

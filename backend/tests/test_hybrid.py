@@ -9,12 +9,16 @@ from app.retrieval.vector import RetrievedChunk
 
 
 def make_retrieved_chunk(
-    chunk_id: uuid.UUID, paper_id: uuid.UUID, text: str, score: float = 0.5
+    chunk_id: uuid.UUID,
+    paper_id: uuid.UUID,
+    text: str,
+    score: float = 0.5,
+    section: str = "methodology",
 ) -> RetrievedChunk:
     return RetrievedChunk(
         chunk_id=chunk_id,
         paper_id=paper_id,
-        section="methodology",
+        section=section,
         page_start=1,
         page_end=1,
         text=text,
@@ -107,3 +111,51 @@ async def test_search_hybrid_execution(monkeypatch: pytest.MonkeyPatch) -> None:
     ids = [r.chunk_id for r in results]
     assert id_1 in ids
     assert id_2 in ids
+
+
+def test_reciprocal_rank_fusion_penalizes_references() -> None:
+    paper_id = uuid.uuid4()
+    ref_id = uuid.uuid4()
+    meth_id = uuid.uuid4()
+
+    ranked = [
+        make_retrieved_chunk(ref_id, paper_id, "Ref [1] Vaswani", section="references"),
+        make_retrieved_chunk(meth_id, paper_id, "Transformer encoder", section="methodology"),
+    ]
+
+    penalized = reciprocal_rank_fusion([ranked], top_k=2, penalize_references=True)
+    assert penalized[0].chunk_id == meth_id
+    assert penalized[1].chunk_id == ref_id
+
+    unpenalized = reciprocal_rank_fusion([ranked], top_k=2, penalize_references=False)
+    assert unpenalized[0].chunk_id == ref_id
+
+
+@pytest.mark.asyncio
+async def test_search_hybrid_default_top_k_is_8(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    paper_id = uuid.uuid4()
+    chunks = [
+        make_retrieved_chunk(uuid.uuid4(), paper_id, f"Chunk {i}")
+        for i in range(10)
+    ]
+    captured: dict[str, int] = {}
+
+    async def mock_vector(*args, **kwargs):
+        return chunks
+
+    async def mock_keyword(*args, **kwargs):
+        return chunks
+
+    async def mock_rerank(query, chunks, top_n: int = 5):
+        captured["top_n"] = top_n
+        return list(chunks[:top_n])
+
+    monkeypatch.setattr("app.retrieval.hybrid.search_vector", mock_vector)
+    monkeypatch.setattr("app.retrieval.hybrid.search_keyword", mock_keyword)
+    monkeypatch.setattr("app.retrieval.hybrid.rerank_chunks", mock_rerank)
+
+    results = await search_hybrid("Apa metode paper ini?", paper_id=paper_id, db=AsyncMock())
+    assert captured["top_n"] == 8
+    assert len(results) == 8

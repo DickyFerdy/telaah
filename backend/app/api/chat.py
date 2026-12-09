@@ -102,7 +102,7 @@ async def chat_with_paper(
             query=rewritten.standalone_query,
             paper_id=paper_id,
             db=db,
-            top_k=5,
+            top_k=8,
             keyword_query=rewritten.keyword_query,
         )
     except AIServiceError as exc:

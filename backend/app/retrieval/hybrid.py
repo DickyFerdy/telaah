@@ -5,7 +5,11 @@ from collections import defaultdict
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.retrieval.keyword import search_keyword
-from app.retrieval.reranker import rerank_chunks
+from app.retrieval.reranker import (
+    REFERENCE_SECTION_PENALTY,
+    is_reference_query,
+    rerank_chunks,
+)
 from app.retrieval.vector import RetrievedChunk, search_vector
 
 RRF_CONSTANT_K = 60
@@ -14,13 +18,16 @@ RRF_CONSTANT_K = 60
 def reciprocal_rank_fusion(
     ranked_lists: list[list[RetrievedChunk]],
     k: int = RRF_CONSTANT_K,
-    top_k: int = 5,
+    top_k: int = 8,
+    penalize_references: bool = True,
+    reference_penalty: float = REFERENCE_SECTION_PENALTY,
 ) -> list[RetrievedChunk]:
     """
     Menggabungkan beberapa daftar peringkat (vektor dan kata kunci) menggunakan Reciprocal Rank Fusion (RRF).
     
     Rumus: RRF_Score(d) = SUM( 1 / (k + rank(d)) )
     di mana rank(d) adalah posisi dokumen d (1-indexed: 1, 2, ...).
+    Chunk dari section `references` diberi penalti jika `penalize_references=True`.
     """
     rrf_scores: dict[uuid.UUID, float] = defaultdict(float)
     chunk_map: dict[uuid.UUID, RetrievedChunk] = {}
@@ -30,6 +37,11 @@ def reciprocal_rank_fusion(
             rrf_scores[chunk.chunk_id] += 1.0 / (k + rank)
             if chunk.chunk_id not in chunk_map:
                 chunk_map[chunk.chunk_id] = chunk
+
+    if penalize_references:
+        for cid, chunk in chunk_map.items():
+            if (chunk.section or "").lower() == "references":
+                rrf_scores[cid] *= reference_penalty
 
     # Urutkan berdasarkan skor RRF tertinggi
     sorted_chunk_ids = sorted(
@@ -61,7 +73,7 @@ async def search_hybrid(
     query: str,
     paper_id: uuid.UUID,
     db: AsyncSession,
-    top_k: int = 5,
+    top_k: int = 8,
     candidates_limit: int = 20,
     keyword_query: str | None = None,
 ) -> list[RetrievedChunk]:
@@ -91,11 +103,12 @@ async def search_hybrid(
         vector_task, keyword_task
     )
 
-    # Gabungkan dengan RRF
+    # Gabungkan dengan RRF (penalti section references kecuali ditanyakan eksplisit)
     fused_candidates = reciprocal_rank_fusion(
         ranked_lists=[vector_results, keyword_results],
         k=RRF_CONSTANT_K,
         top_k=candidates_limit,
+        penalize_references=not is_reference_query(cleaned_query),
     )
 
     # 3. Jalankan Cross-Encoder Reranker pada kandidat RRF

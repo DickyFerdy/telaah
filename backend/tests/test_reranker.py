@@ -7,13 +7,18 @@ from app.retrieval.vector import RetrievedChunk
 from httpx import Request, Response
 
 
-def make_chunk(text: str, score: float = 0.5) -> RetrievedChunk:
+def make_chunk(
+    text: str,
+    score: float = 0.5,
+    section: str = "experiments_results",
+    page_start: int = 1,
+) -> RetrievedChunk:
     return RetrievedChunk(
         chunk_id=uuid.uuid4(),
         paper_id=uuid.uuid4(),
-        section="experiments_results",
-        page_start=1,
-        page_end=1,
+        section=section,
+        page_start=page_start,
+        page_end=page_start,
         text=text,
         bbox={},
         similarity_score=score,
@@ -130,3 +135,80 @@ async def test_rerank_chunks_retry_on_429_then_success(
     res = await rerank_chunks("test query", chunks, top_n=2)
     assert attempts == 2
     assert [c.text for c in res] == ["Beta chunk", "Gamma chunk"]
+
+
+@pytest.mark.asyncio
+async def test_rerank_chunks_sends_expanded_snippet_and_metadata(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "gemini_api_key", "AQ.test-vertex-key")
+    monkeypatch.setattr(settings, "environment", "development")
+    monkeypatch.setattr(settings, "gemini_provider", "ai_studio")
+    monkeypatch.setattr(settings, "gemini_rerank_model", "gemini-3.5-flash-lite")
+
+    long_prefix = "A" * 650
+    chunks = [
+        make_chunk("Intro chunk.", section="introduction", page_start=1),
+        make_chunk(
+            f"{long_prefix} Our Transformer achieves BLEU 28.4 on WMT 2014.",
+            section="experiments_results",
+            page_start=4,
+        ),
+        make_chunk("Ref [1] Vaswani et al.", section="references", page_start=5),
+    ]
+
+    captured: dict[str, str] = {}
+
+    async def mock_post(self, url, *args, **kwargs):
+        captured["prompt"] = kwargs["json"]["contents"][0]["parts"][0]["text"]
+        req = Request("POST", str(url))
+        return Response(
+            200,
+            json={"candidates": [{"content": {"parts": [{"text": "[1, 0]"}]}}]},
+            request=req,
+        )
+
+    monkeypatch.setattr("httpx.AsyncClient.post", mock_post)
+
+    res = await rerank_chunks("Berapa skor BLEU?", chunks, top_n=2)
+    assert res[0].page_start == 4
+    assert "BLEU 28.4" in captured["prompt"]
+    assert "(Section: EXPERIMENTS_RESULTS, hlm. 4)" in captured["prompt"]
+
+
+@pytest.mark.asyncio
+async def test_fallback_rerank_penalizes_references_unless_explicitly_asked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "environment", "testing")
+
+    chunks = [
+        make_chunk(
+            "BLEU score Transformer architecture cited in references.",
+            score=0.9,
+            section="references",
+            page_start=5,
+        ),
+        make_chunk(
+            "BLEU score Transformer evaluation results.",
+            score=0.7,
+            section="experiments_results",
+            page_start=4,
+        ),
+        make_chunk(
+            "General introduction.",
+            score=0.5,
+            section="introduction",
+            page_start=1,
+        ),
+    ]
+
+    res_normal = await rerank_chunks("BLEU score Transformer", chunks, top_n=2)
+    assert res_normal[0].section == "experiments_results"
+
+    res_ref = await rerank_chunks(
+        "Apa daftar pustaka references BLEU score Transformer?",
+        chunks,
+        top_n=2,
+    )
+    assert res_ref[0].section == "references"
